@@ -28,9 +28,9 @@ public struct ManagedTerminal: NSViewRepresentable {
     }
 
     /// T1: one of the user's own terminals (the window's bottom panel).
-    public init(registry: TerminalRegistry, client: RuntimeClient, terminalID: String, state: SessionState, focusRequest: UInt64? = nil) {
+    public init(registry: TerminalRegistry, client: RuntimeClient, terminalID: String, state: SessionState, createdAt: Int64 = 0, focusRequest: UInt64? = nil) {
         self.init(sessionID: terminalID, focusRequest: focusRequest) {
-            registry.terminalPresentation(client: client, terminalID: terminalID, state: state)
+            registry.terminalPresentation(client: client, terminalID: terminalID, state: state, createdAt: createdAt)
         }
     }
 

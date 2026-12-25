@@ -736,7 +736,10 @@ final class AtlasStore: ObservableObject, TickPublishing {
         }
     }
     func control(_ method: String, id: String) {
-        perform(.session(id)) { client in _ = try await client.request(method, params: .object(["id": .string(id)])) }
+        let instance = method == "session.interrupt" ? record(id).map { Int64($0.resumes ?? 0) } : nil
+        perform(.session(id)) { client in
+            _ = try await client.request(method, params: client.terminalControlParams(["id": .string(id)], instance: instance))
+        }
     }
     /// Removes a task for good, saying first what would be lost (`AtlasStore+Removal`);
     /// `removed` runs once it is gone.

@@ -128,6 +128,9 @@ mod symbols;
 // FV1's `files.*` requests and FF1's search lane.
 mod files;
 // T1: the user's own terminals (`terminal.*`).
+#[path = "server/ssh_terminal.rs"]
+mod ssh_terminal;
+#[path = "server/terminals.rs"]
 mod terminals;
 
 struct RepositoryOperation {
@@ -189,6 +192,7 @@ struct Runner {
     waiting: bool,
     /// The supervisor's generation; 0 while the workspace is being created.
     generation: u64,
+    resumes: u32,
     since: Instant,
     repository_identity: crate::repository_identity::Repository,
     owner_intent: iso_code::restricted::OwnerIntent,
@@ -708,6 +712,11 @@ impl Server {
                     .runners
                     .get_mut(id)
                     .context("session has no running process")?;
+                if let Some(instance) = request.params.get("instance") {
+                    if instance.as_u64() != Some(u64::from(runner.resumes)) {
+                        bail!("The task has resumed since this terminal control was sent");
+                    }
+                }
                 if runner.preparing {
                     if request.method != "session.stop" {
                         bail!("workspace is still preparing");
@@ -1319,6 +1328,7 @@ impl Server {
             locked: true,
             waiting: false,
             generation,
+            resumes: session.resumes,
             since: Instant::now(),
             repository_identity: identity.clone(),
             owner_intent,
@@ -2770,40 +2780,8 @@ pub fn run() -> Result<()> {
         let (turn, what) = (Instant::now(), turns::begin(&received));
         match received {
             Ok(Message::Request(request, _, peer)) => {
-                let connected = clients.as_deref();
-                if let Some(terminal @ crate::listen::Peer::Terminal(_)) = peer {
-                    if connected.is_none_or(|clients| !clients.current(terminal)) {
-                        continue;
-                    }
-                    if !crate::listen::terminal_method(&request.method) {
-                        server.reply(
-                            Response::new(
-                                request.id,
-                                Err(anyhow::anyhow!(
-                                    "Method is unavailable on the terminal lane"
-                                )),
-                            )
-                            .to(peer),
-                        );
-                    } else if request.method.starts_with("terminal.") {
-                        server.terminal(&request, peer);
-                    } else if !server.wait_for_output(&request, peer) {
-                        let result = server.handle(&request);
-                        server.reply(Response::new(request.id, result).to(peer));
-                    }
-                } else if request.method == "hello" {
-                    let mut result = server.handle(&request);
-                    if let (Ok(hello), Some(crate::listen::Peer::Primary(epoch)), Some(clients)) =
-                        (&mut result, peer, connected)
-                    {
-                        if let Some(token) = clients.terminal_token(epoch) {
-                            hello["terminal_lane_token"] = json!(token);
-                            if let Some(capabilities) = hello["capabilities"].as_array_mut() {
-                                capabilities.push(json!(crate::listen::TERMINAL_LANE));
-                            }
-                        }
-                    }
-                    server.reply(Response::new(request.id, result).to(peer));
+                if server.ssh_terminal_request(&request, peer, clients.as_deref()) {
+                    // The routed request was handled by its connection.
                 } else if routing::is_inspection(&request.method) {
                     if let Err(error) = server.inspect(&request) {
                         server.reply(Response::new(request.id, Err(error)));

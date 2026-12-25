@@ -32,6 +32,8 @@ final class FixtureTransport: TerminalTransport {
     var refuseEvery: Int?
     var inputCalls = 0
     var refusals = 0
+    var loseNextOutput = false
+    var loseNextInputReply = false
 
     func releaseOutput() { let continuation = heldOutput; heldOutput = nil; continuation?.resume() }
 
@@ -45,6 +47,10 @@ final class FixtureTransport: TerminalTransport {
         cursors.append(after); inFlightOutput += 1; maximumOutput = max(maximumOutput, inFlightOutput)
         defer { inFlightOutput -= 1 }
         try await Task.sleep(for: .milliseconds(2))
+        if loseNextOutput {
+            loseNextOutput = false
+            throw RuntimeFailure("Fixture terminal channel closed.", code: "terminal_lane_lost")
+        }
         if let wait, holdsWaits, !chunks.contains(where: { $0.0 > after }) {
             // Held until output is appended or the wait passes, as the runtime holds it.
             let token = UUID()
@@ -79,9 +85,12 @@ final class FixtureTransport: TerminalTransport {
         if echoesInput { append(String(decoding: bytes, as: UTF8.self)) }
         inputsInFlight += 1; maximumInputsInFlight = max(maximumInputsInFlight, inputsInFlight)
         let delay = randomInputDelay ? .microseconds(Int.random(in: 0...1500)) : inputDelay
+        let lost = loseNextInputReply
+        loseNextInputReply = false
         return TerminalInputReceipt { @MainActor [weak self] in
             defer { self?.inputsInFlight -= 1 }
             try await Task.sleep(for: delay)
+            if lost { throw RuntimeFailure("Fixture terminal channel closed.", code: "terminal_lane_lost") }
         }
     }
     func resize(sessionID: String, columns: Int, rows: Int) async throws { sizes.append((columns, rows)) }

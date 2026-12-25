@@ -78,6 +78,12 @@ public final class RuntimeReply: @unchecked Sendable {
 }
 
 extension RuntimeClient {
+    /// A local timeout or a poll refused while an earlier one is outstanding.
+    public static func isAwaitingReply(_ error: any Error) -> Bool {
+        guard let failure = error as? RuntimeFailure else { return false }
+        return failure.code == "local_timeout" || failure.code == "pending"
+    }
+
     /// Sends a request now and returns before its reply (SP1). Requests submitted one
     /// after another are encoded on the client's one encoding queue, admitted on its
     /// state queue and written to the runtime's input by its one write queue, each in

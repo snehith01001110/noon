@@ -141,8 +141,10 @@ impl Server {
                 struct Input {
                     id: String,
                     data: String,
+                    instance: Option<i64>,
                 }
                 let p: Input = serde_json::from_value(params)?;
+                self.terminals.shells.check_instance(&p.id, p.instance)?;
                 let data = base64::engine::general_purpose::STANDARD.decode(p.data)?;
                 self.terminals.shells.input(&p.id, data)?;
                 Ok(Some(json!({ "queued": true })))
@@ -154,8 +156,10 @@ impl Server {
                     id: String,
                     cols: u16,
                     rows: u16,
+                    instance: Option<i64>,
                 }
                 let p: Resize = serde_json::from_value(params)?;
+                self.terminals.shells.check_instance(&p.id, p.instance)?;
                 self.terminals.shells.resize(&p.id, p.cols, p.rows)?;
                 Ok(Some(json!({ "resized": true })))
             }

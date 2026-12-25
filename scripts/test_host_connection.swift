@@ -109,20 +109,31 @@ private final class ConnectionHistory: @unchecked Sendable {
         try require(launchFailure == nil, "Fixture launch failed: \(launchFailure ?? "")")
         guard let baseline = try await first.snapshot().sessions.first(where: { $0.id == session }) else { throw RuntimeFailure("Missing baseline task") }
         if first.hasTerminalLane {
-            _ = try await first.request("session.input", params: .object([
-                "id": .string(session), "data": .string(Data("before-lane-loss\n".utf8).base64EncodedString()),
-            ]))
-            try await until("The terminal lane did not echo input") {
-                (try? await terminalText(first, session).contains("fixture:before-lane-loss")) == true
+            let registry = TerminalRegistry()
+            let presentation = registry.presentation(client: first, sessionID: session, state: .running)
+            let view = TerminalHostView(frame: .zero)
+            view.bind(presentation)
+            defer { registry.dispose() }
+            func input(_ text: String) async throws {
+                _ = try await first.request("session.input", params: first.terminalControlParams(
+                    ["id": .string(session), "data": .string(Data(text.utf8).base64EncodedString())], instance: 0))
             }
+            func visible(_ text: String) -> Bool {
+                let screen = presentation.terminalView.getTerminal()
+                return (0..<screen.rows).contains { screen.getLine(row: $0)?.translateToString().contains(text) == true }
+            }
+            try await input("before-lane-loss\n")
+            try await until("The terminal lane did not echo input") {
+                visible("fixture:before-lane-loss")
+            }
+            try await input("queued-at-lane-loss\n")
             try await action("drop-terminal-lane")
             try await until("The app did not retire the lost terminal channel") { !first.hasTerminalLane }
-            _ = try await first.request("session.input", params: .object([
-                "id": .string(session), "data": .string(Data("after-lane-loss\n".utf8).base64EncodedString()),
-            ]))
+            try await input("after-lane-loss\n")
             try await until("The primary channel did not echo input after a terminal-lane loss") {
-                (try? await terminalText(first, session).contains("fixture:after-lane-loss")) == true
+                visible("fixture:after-lane-loss")
             }
+            try require(visible("fixture:queued-at-lane-loss"), "An input accepted by the terminal lane disappeared")
             try require(await connection.client === first, "The terminal channel's loss also disconnected the primary")
             say("PASS terminal lane: input and echo on the second channel, then on the same primary after the second channel exits")
         }
@@ -211,6 +222,13 @@ private final class ConnectionHistory: @unchecked Sendable {
         try require(recoveredSnapshot.sessions.contains { $0.id == resumableID && $0.state == .interrupted && $0.error != nil }, "Recovery did not report the interrupted resumable task")
         _ = try await recovered.request("session.resume", params: .object(["id": .string(resumableID)]), timeout: 30)
         try await until("Interrupted task did not resume in its existing workspace") { (try? await recovered.snapshot().sessions.contains { $0.id == resumableID && $0.state == .running && $0.resumes == 1 }) == true }
+        if recovered.hasTerminalLane {
+            do {
+                _ = try await recovered.request("session.input", params: recovered.terminalControlParams(
+                    ["id": .string(resumableID), "data": .string(Data("stale-input\n".utf8).base64EncodedString())], instance: 0))
+                throw RuntimeFailure("The resumed process accepted stale terminal input")
+            } catch let failure as RuntimeFailure where failure.message.contains("since this terminal control was sent") {}
+        }
         try await until("Resume did not continue the existing provider identity") {
             (try? await terminalText(recovered, resumableID).contains("--resume")) == true
         }

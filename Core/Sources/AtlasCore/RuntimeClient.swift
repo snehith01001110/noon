@@ -23,11 +23,8 @@ public final class RuntimeClient: @unchecked Sendable {
     private let beforeOutputDelivery: (@Sendable () -> Void)?
     private var disconnectReason: RuntimeFailure?
     private var disconnectHandler: (@Sendable (RuntimeFailure) -> Void)?
-    // Only the selection of a relay is locked here. Its I/O still runs on its
-    // own queues, with no shared backpressure with the primary client.
-    private let terminalLaneLock = NSLock()
-    private var terminalRelay: RuntimeClient?
-    private var terminalLaneEnded = false
+    let terminalLane = RuntimeTerminalLane()
+    private let terminalLaneRelay: Bool
     /// An older helper accepts stop/close by ID only. Serialize recreation of
     /// those IDs with a confirmed helper update on this relay.
     private var helperUpdateDraining = false
@@ -164,13 +161,6 @@ public final class RuntimeClient: @unchecked Sendable {
     var unresponsiveAfter: TimeInterval = 120
     private var lateLaunchFailure: (@Sendable (String) -> Void)?
 
-    /// Errors a caller should treat as "not answered yet" rather than as failures:
-    /// a local timeout, or a poll refused while an earlier one is outstanding.
-    public static func isAwaitingReply(_ error: any Error) -> Bool {
-        guard let failure = error as? RuntimeFailure else { return false }
-        return failure.code == "local_timeout" || failure.code == "pending"
-    }
-
     /// Receives the error of a launch that answers after its local timeout.
     public func onLateLaunchFailure(_ handler: @escaping @Sendable (String) -> Void) {
         queue.async { [self] in lateLaunchFailure = handler }
@@ -184,8 +174,9 @@ public final class RuntimeClient: @unchecked Sendable {
     }
     /// Tests can hold a reader after read(2), reproducing process exit before
     /// its last frame reaches the state queue. Production never installs a gate.
-    init(transport: RuntimeTransport, beforeOutputDelivery: (@Sendable () -> Void)?) throws {
+    init(transport: RuntimeTransport, beforeOutputDelivery: (@Sendable () -> Void)?, terminalLaneRelay: Bool = false) throws {
         self.beforeOutputDelivery = beforeOutputDelivery
+        self.terminalLaneRelay = terminalLaneRelay
         switch transport {
         case .local(let executable, let dataDirectory):
             log = RuntimeLogFile(dataDirectory: dataDirectory)
@@ -296,8 +287,9 @@ public final class RuntimeClient: @unchecked Sendable {
     private func fail(_ error: any Error) {
         guard !closed else { return }
         closed = true
-        closeTerminalLane()
-        let reason = (error as? RuntimeFailure) ?? RuntimeFailure(error.localizedDescription)
+        terminalLane.close()
+        let failure = terminalLaneRelay ? RuntimeTerminalLane.lost : error
+        let reason = (failure as? RuntimeFailure) ?? RuntimeFailure(failure.localizedDescription)
         agentIdentitiesAvailable = false
         hostFoldersAvailable = false
         disconnectReason = reason
@@ -322,7 +314,7 @@ public final class RuntimeClient: @unchecked Sendable {
         cleanupAvailable = false
         fullCleanupAvailable = false
         taskRemovalAvailable = false
-        for continuation in waiting { continuation.resume(throwing: error) }
+        for continuation in waiting { continuation.resume(throwing: failure) }
         try? input.fileHandleForWriting.close()
         if process.isRunning { process.terminate() }
     }
@@ -341,7 +333,7 @@ public final class RuntimeClient: @unchecked Sendable {
     /// after another are encoded on `encoding`, admitted on `queue` and written by the one
     /// `writes` queue, each in that order. Only the timeout is checked on the caller.
     func submit(_ method: String, params: JSONValue, timeout: TimeInterval, reply continuation: RuntimeReplySink) throws {
-        if Self.terminalLaneMethods.contains(method), let relay = terminalLaneLock.withLock({ terminalRelay }) {
+        if let relay = terminalLane.route(method, params: params) {
             try relay.submit(method, params: params, timeout: timeout, reply: continuation)
             return
         }
@@ -396,7 +388,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 } else { inspection = nil }
             } catch { continuation.resume(throwing: error); return }
             queue.async { [self] in
-                guard !closed else { continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return }  // user-text: internal
+                guard !closed else { continuation.resume(throwing: terminalLaneRelay ? RuntimeTerminalLane.lost : RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return }  // user-text: internal
                 if helperUpdateDraining, method == "session.resume" || method == "terminal.open" {
                     continuation.resume(throwing: RuntimeFailure("Noon is updating the helper on this computer. Try again after it reconnects.", code: "helper_update_draining"))
                     return
@@ -967,67 +959,6 @@ public final class RuntimeClient: @unchecked Sendable {
         queue.async { [self] in
             if let disconnectReason { handler(disconnectReason) } else { disconnectHandler = handler }
         }
-    }
-
-    private static let terminalLaneMethods: Set<String> = [
-        "session.input", "session.resize", "session.interrupt", "session.output",
-        "terminal.input", "terminal.resize", "terminal.output",
-    ]
-
-    public var hasTerminalLane: Bool { terminalLaneLock.withLock { terminalRelay != nil } }
-
-    /// Opens a second channel supplied by the caller on the primary SSH master.
-    /// Only I/O for existing terminals is routed over it. When it drops, new
-    /// requests use the primary. Requests with uncertain delivery are never replayed.
-    @discardableResult public func connectTerminalLane(hello: JSONValue, transport: RuntimeTransport) async throws -> Bool {
-        guard case .array(let capabilities) = hello["capabilities"],
-              capabilities.contains(.string("terminal_lane_v1")),
-              let token = hello["terminal_lane_token"].string else { return false }
-        let relay = try RuntimeClient(transport: transport)
-        do {
-            let attached = try await relay.request("terminal.lane", params: .object(["token": .string(token)]), timeout: 4)
-            try Task.checkCancellation()
-            guard attached["connected"] == .bool(true), await installTerminalRelay(relay) else {
-                relay.disconnect()
-                return false
-            }
-            return true
-        } catch {
-            relay.disconnect()
-            throw error
-        }
-    }
-
-    private func installTerminalRelay(_ relay: RuntimeClient) async -> Bool {
-        await withCheckedContinuation { continuation in
-            relay.queue.async { [self] in
-                guard !relay.closed else { continuation.resume(returning: false); return }
-                let installed = terminalLaneLock.withLock {
-                    guard !terminalLaneEnded, terminalRelay == nil else { return false }
-                    terminalRelay = relay
-                    return true
-                }
-                if installed {
-                    relay.disconnectHandler = { [weak self, weak relay] _ in
-                        guard let self, let relay else { return }
-                        terminalLaneLock.withLock {
-                            if terminalRelay === relay { terminalRelay = nil }
-                        }
-                    }
-                }
-                continuation.resume(returning: installed)
-            }
-        }
-    }
-
-    private func closeTerminalLane() {
-        let relay = terminalLaneLock.withLock {
-            terminalLaneEnded = true
-            let relay = terminalRelay
-            terminalRelay = nil
-            return relay
-        }
-        relay?.disconnect()
     }
 
     func holdHelperUpdateLifecycle() async throws {

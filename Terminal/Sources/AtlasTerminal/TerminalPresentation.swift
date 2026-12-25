@@ -43,9 +43,10 @@ struct TerminalOutputPage: Sendable {
 /// chunks are submitted to the client in the order they were handed over (SP1).
 actor TerminalTransportActor {
     let client: RuntimeClient
-    init(_ client: RuntimeClient) { self.client = client }
+    let instance: Int64?
+    init(_ client: RuntimeClient, instance: Int64?) { self.client = client; self.instance = instance }
     func submit(_ method: String, sessionID: String, bytes: Data) -> RuntimeReply {
-        client.submit(method, params: .object(["id": .string(sessionID), "data": .string(bytes.base64EncodedString())]))
+        client.submit(method, params: client.terminalControlParams(["id": .string(sessionID), "data": .string(bytes.base64EncodedString())], instance: instance))
     }
 }
 
@@ -61,9 +62,13 @@ final class RuntimeTerminalTransport: TerminalTransport {
     enum Kind: String, Sendable { case session, terminal }
     let client: RuntimeClient
     let kind: Kind
+    let instance: Int64?
     private let sender: TerminalTransportActor
     private var waits: Bool?
-    init(_ client: RuntimeClient, kind: Kind = .session) { self.client = client; self.kind = kind; sender = TerminalTransportActor(client) }
+    init(_ client: RuntimeClient, kind: Kind = .session, instance: Int64? = nil) {
+        self.client = client; self.kind = kind; self.instance = instance
+        sender = TerminalTransportActor(client, instance: instance)
+    }
     /// The runtime holds a waited poll up to 5 s; 2 s keeps a hidden terminal's idle polls rare.
     static let outputWait: Duration = .seconds(2)
     func outputWait() async -> Duration? {
@@ -95,7 +100,7 @@ final class RuntimeTerminalTransport: TerminalTransport {
         }
     }
     func resize(sessionID: String, columns: Int, rows: Int) async throws {
-        let params = JSONValue.object(["id": .string(sessionID), "cols": .number(Double(columns)), "rows": .number(Double(rows))])
+        let params = client.terminalControlParams(["id": .string(sessionID), "cols": .number(Double(columns)), "rows": .number(Double(rows))], instance: instance)
         try await Self.control(client, kind: kind, sessionID: sessionID) { [client, kind] in
             try await client.request("\(kind.rawValue).resize", params: params)
         }
@@ -294,6 +299,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     let waited = requestedAfterEnd ? nil : wait
                     let page: TerminalOutputPage
                     do { page = try await transport.output(sessionID: sessionID, after: outputCursor, wait: waited) }
+                    catch where RuntimeClient.isTerminalLaneLost(error) { continue }
                     catch where RuntimeClient.isAwaitingReply(error) {
                         // A busy runtime answers late; keep this terminal and poll again.
                         try await Task.sleep(for: .seconds(1)); continue
@@ -471,7 +477,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             // sending goes back in front, and input pauses before trying again: never N+1 without N.
             guard await receipt.sent() else {
                 do { try await receipt.reply() }
-                catch let failure as RuntimeFailure where failure.code == "not_sent" || failure.code == "pending" {
+                catch let failure as RuntimeFailure where failure.code == "not_sent" || failure.code == "pending" || RuntimeClient.isTerminalLaneLost(failure) {
                     queuedInput.insert(contentsOf: bytes, at: queuedInput.startIndex)
                     try? await Task.sleep(for: Self.inputRetryDelay)
                     submittingInput = false; pumpInput(); return
@@ -494,6 +500,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             } catch let ended as TerminalControlEnded {
                 queuedInput.removeAll(); pendingSize = nil
                 update(state: ended.state)
+            } catch where RuntimeClient.isTerminalLaneLost(error) {
+                if !disposed { onError(error.localizedDescription) }
             } catch { queuedInput.removeAll(); if !disposed { onError(error.localizedDescription) } }
             inputReplies -= 1
             pumpInput()
@@ -615,6 +623,10 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                         sentSize = size
                         onSize(.sent)
                         do { try await transport.resize(sessionID: sessionID, columns: size.columns, rows: size.rows) }
+                        catch where RuntimeClient.isTerminalLaneLost(error) {
+                            sentSize = nil
+                            if pendingSize == nil { pendingSize = size }
+                        }
                         catch where RuntimeClient.isAwaitingReply(error) {}
                         catch { sentSize = nil; throw error }
                     }

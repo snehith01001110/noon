@@ -8,6 +8,30 @@ import SwiftTerm
 @Suite(.serialized)
 @MainActor
 struct TerminalPresentationTests {
+    @Test func laneLossContinuesOutputAndSendsQueuedInputWithoutReplay() async throws {
+        let transport = FixtureTransport()
+        transport.append("output before the drop\r\n")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        var errors: [String] = []
+        registry.onError = { errors.append($0) }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let terminal = registry.presentation(identity: transport, transport: transport, sessionID: "lane", state: .running)
+        host.bind(terminal)
+        try await eventually { terminal.outputCursor == 1 }
+        transport.loseNextOutput = true
+        transport.append("output after the drop\r\n")
+        try await eventually { terminal.outputCursor == 2 }
+        #expect(errors.isEmpty)
+        #expect(transport.cursors.filter { $0 == 1 }.count >= 2)
+
+        transport.inputDelay = .milliseconds(80)
+        transport.loseNextInputReply = true
+        let text = String(repeating: "input ", count: 7_000)
+        #expect(terminal.paste(text) == nil)
+        try await eventually { transport.inputs.reduce(0) { $0 + $1.count } == text.utf8.count && errors.count == 1 }
+        #expect(String(decoding: transport.inputs.reduce(Data(), +), as: UTF8.self) == text)
+    }
+
     @Test func aResumedSessionGetsAFreshEmulatorThatTakesInputAndSize() async throws {
         let transport = FixtureTransport()
         transport.append("old conversation\r\n")

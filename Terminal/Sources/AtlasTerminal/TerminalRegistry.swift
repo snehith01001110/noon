@@ -112,13 +112,14 @@ public final class TerminalRegistry {
     }
 
     public func presentation(client: RuntimeClient, sessionID: String, state: SessionState, generation: Int = 0) -> TerminalPresentation {
-        presentation(identity: client, transport: RuntimeTerminalTransport(client), sessionID: sessionID, state: state, generation: generation)
+        presentation(identity: client, transport: RuntimeTerminalTransport(client, instance: Int64(generation)), sessionID: sessionID, state: state, generation: generation)
     }
 
     /// T1: one of the user's own terminals (`terminal.*`); `state` is `.running` until its
     /// shell exits.
-    public func terminalPresentation(client: RuntimeClient, terminalID: String, state: SessionState) -> TerminalPresentation {
-        let own = presentation(identity: client, transport: RuntimeTerminalTransport(client, kind: .terminal), sessionID: terminalID, state: state)
+    public func terminalPresentation(client: RuntimeClient, terminalID: String, state: SessionState, createdAt: Int64 = 0) -> TerminalPresentation {
+        let own = presentation(identity: client, transport: RuntimeTerminalTransport(client, kind: .terminal, instance: createdAt),
+                               sessionID: terminalID, state: state, generation: Int(clamping: createdAt))
         (own.terminalView as? AccessibleTerminalView)?.clears = true
         return own
     }
@@ -168,7 +169,8 @@ public final class TerminalRegistry {
     /// here, before any other and before the window lays out its terminal, so its replay
     /// (`session.output(after: 0)`) is the first one asked for at launch.
     public func update(client: RuntimeClient, sessions: [SessionRecord], selected: String? = nil) {
-        update(identity: client, transport: RuntimeTerminalTransport(client), sessions: sessions, selected: selected)
+        let generation = selected.flatMap { id in sessions.first(where: { $0.id == id })?.resumes } ?? 0
+        update(identity: client, transport: RuntimeTerminalTransport(client, instance: Int64(generation)), sessions: sessions, selected: selected)
     }
 
     func update(identity: AnyObject, transport: @autoclosure () -> any TerminalTransport, sessions: [SessionRecord],

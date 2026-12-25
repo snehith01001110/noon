@@ -388,6 +388,7 @@ impl Server {
             locked: false,
             waiting: false,
             generation: 0,
+            resumes: 0,
             since: Instant::now(),
             repository_identity: identity.clone(),
             owner_intent: owner,

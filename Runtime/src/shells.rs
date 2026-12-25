@@ -211,6 +211,7 @@ impl Shell {
 /// The runtime's terminals.
 pub struct Shells {
     shells: BTreeMap<String, Arc<Shell>>,
+    last_created_at: i64,
     /// Tells the control loop a terminal printed or ended (once until it looks).
     notify: Arc<dyn Fn(&str) + Send + Sync>,
 }
@@ -219,6 +220,7 @@ impl Shells {
     pub fn new(notify: impl Fn(&str) + Send + Sync + 'static) -> Self {
         Self {
             shells: BTreeMap::new(),
+            last_created_at: 0,
             notify: Arc::new(notify),
         }
     }
@@ -296,13 +298,14 @@ impl Shells {
             .chars()
             .take(TITLE_CHARS)
             .collect();
+        self.last_created_at = crate::protocol::now().max(self.last_created_at.saturating_add(1));
         let shell = Arc::new(Shell {
             id: id.to_owned(),
             root: place.root,
             folder: place.folder,
             program: program.to_string_lossy().into_owned(),
             pid,
-            created_at: crate::protocol::now(),
+            created_at: self.last_created_at,
             title,
             output: Mutex::new(Output::default()),
             master: Mutex::new(pair.master),
@@ -368,6 +371,15 @@ impl Shells {
         self.shells
             .get(id)
             .context("No such terminal; it was closed")
+    }
+
+    pub fn check_instance(&self, id: &str, instance: Option<i64>) -> Result<()> {
+        if let Some(instance) = instance {
+            if self.get(id)?.created_at != instance {
+                bail!("The terminal was reopened since this control was sent");
+            }
+        }
+        Ok(())
     }
 
     /// A page of `id`'s output after `after`.

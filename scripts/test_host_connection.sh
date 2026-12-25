@@ -15,6 +15,6 @@ trap 'rm -rf "$task_directory"' EXIT
 harness_module "$task_directory" AtlasCore -swift-version 6
 harness_module "$task_directory" SwiftTerm -enforce-exclusivity=unchecked -swift-version 5
 swiftc -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directory" -lAtlasCore -lSwiftTerm \
-    -Xlinker -rpath -Xlinker "$task_directory" Terminal/Sources/AtlasTerminal/SSHAuthenticationTransport.swift \
+    -Xlinker -rpath -Xlinker "$task_directory" Terminal/Sources/AtlasTerminal/*.swift \
     "${ATLAS_HOST_HARNESS_SOURCE:-scripts/test_host_connection.swift}" -o "$task_directory/host-connection"
 python3 "${ATLAS_HOST_HARNESS_WRAPPER:-scripts/test_host_connection.py}" "$task_directory/host-connection" "$@"

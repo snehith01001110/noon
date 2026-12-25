@@ -17,6 +17,7 @@ final class TerminalPanelModel: ObservableObject {
         let root: FilesRoot?
         var title: String
         var folder: String
+        let createdAt: Int64
         var ended = false
         var exitCode: Int?
     }
@@ -106,7 +107,7 @@ final class TerminalPanelModel: ObservableObject {
         let id = "term-" + UUID().uuidString.lowercased()
         do {
             let opened = try await place.client.openTerminal(id: id, root: root, columns: 80, rows: 24)
-            tabs.append(Tab(id: opened.id, computer: place.computer, root: root, title: opened.title, folder: opened.folder))
+            tabs.append(Tab(id: opened.id, computer: place.computer, root: root, title: opened.title, folder: opened.folder, createdAt: opened.createdAt))
             error = nil
             active = opened.id
             show()
@@ -159,6 +160,10 @@ final class TerminalPanelModel: ObservableObject {
                 registry.dispose(client: client, sessionID: tab.id)
                 continue
             }
+            if terminal.createdAt != tab.createdAt {
+                registry.dispose(client: client, sessionID: tab.id)
+                continue
+            }
             tab.ended = terminal.ended; tab.exitCode = terminal.exitCode
             if terminal.ended && terminal.exitCode == 0 { finished.append(tab.id) }
             next.append(tab)
@@ -166,7 +171,7 @@ final class TerminalPanelModel: ObservableObject {
         let known = Set(next.map(\.id))
         for terminal in list.terminals where !known.contains(terminal.id) && closing[terminal.id] == nil
             && !(terminal.ended && terminal.exitCode == 0) {
-            next.append(Tab(id: terminal.id, computer: computer, root: terminal.root, title: terminal.title, folder: terminal.folder,
+            next.append(Tab(id: terminal.id, computer: computer, root: terminal.root, title: terminal.title, folder: terminal.folder, createdAt: terminal.createdAt,
                             ended: terminal.ended, exitCode: terminal.exitCode))
         }
         if next != tabs { tabs = next }

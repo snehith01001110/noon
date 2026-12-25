@@ -284,8 +284,11 @@ belongs to the current primary. The runtime then accepts `session.input`,
 `session.resize`, `session.interrupt`, `session.output`, `terminal.input`,
 `terminal.resize` and `terminal.output` there. Replies, including waited
 output, use that same channel and its own writer. The lane leaves when its
-primary leaves or is replaced. Without a lane the app sends new terminal I/O
-over the primary. It never replays input with uncertain delivery.
+primary leaves or is replaced. Each control carries its target's `instance`
+(the task's `resumes` count or shell's `created_at`). A delayed control cannot
+reach a restarted process. The primary's first fallback control fences the
+old channel after requests already ordered ahead of it. An interrupted poll
+restarts at its cursor. Input with uncertain delivery is never replayed.
 
 On Linux, when a task's workspace watcher is unavailable (`workspace_watch/observer_state` `unavailable`), the runtime's log names the computer's inotify limits (`max_user_watches`, `max_user_instances`) and their fix; the journal's vocabulary is unchanged.
 

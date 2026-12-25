@@ -76,6 +76,9 @@ struct Connected {
     primary: Option<Client>,
     terminal: Option<Client>,
     terminal_token: Option<String>,
+    /// Keep admitted requests valid after the reply socket leaves, until a
+    /// primary control fences that channel or another primary takes over.
+    terminal_generation: Option<u64>,
     generation: u64,
 }
 
@@ -200,6 +203,27 @@ impl Clients {
         current.terminal_token.clone()
     }
 
+    pub fn accepts_terminal_requests(&self, epoch: u64) -> bool {
+        self.lock().terminal_generation == Some(epoch)
+    }
+
+    pub fn fence_terminal(&self, primary: u64) -> bool {
+        let terminal = {
+            let mut current = self.lock();
+            if current
+                .primary
+                .as_ref()
+                .is_none_or(|client| client.generation != primary)
+            {
+                return false;
+            }
+            current.terminal_generation = None;
+            current.terminal.take()
+        };
+        Self::end(terminal);
+        true
+    }
+
     pub fn drop_terminal(&self) {
         let terminal = self.lock().terminal.take();
         Self::end(terminal);
@@ -221,6 +245,7 @@ impl Clients {
             };
             self.present.store(true, Ordering::SeqCst);
             current.terminal_token = Some(crate::ids::Uuid::new_v4().to_string());
+            current.terminal_generation = None;
             (
                 generation,
                 current.primary.replace(client),
@@ -254,6 +279,7 @@ impl Clients {
         }
         current.generation += 1;
         let generation = current.generation;
+        current.terminal_generation = Some(generation);
         current.terminal = Some(Client {
             generation,
             stream: Arc::new(Mutex::new(stream)),
@@ -275,6 +301,7 @@ impl Clients {
                     self.gone_at_ms.store(self.now_ms(), Ordering::SeqCst);
                     self.present.store(false, Ordering::SeqCst);
                     current.terminal_token = None;
+                    current.terminal_generation = None;
                     (current.primary.take(), current.terminal.take())
                 }
                 Peer::Terminal(epoch)
@@ -463,15 +490,17 @@ fn start_terminal_listener(
 }
 
 pub fn terminal_method(method: &str) -> bool {
+    matches!(method, "session.output" | "terminal.output") || terminal_control(method)
+}
+
+pub fn terminal_control(method: &str) -> bool {
     matches!(
         method,
         "session.input"
             | "session.resize"
             | "session.interrupt"
-            | "session.output"
             | "terminal.input"
             | "terminal.resize"
-            | "terminal.output"
     )
 }
 
@@ -861,5 +890,31 @@ mod tests {
         assert!(clients.admit_terminal(late, &token).is_none());
         clients.left_peer(lane);
         assert!(clients.current(Peer::Primary(next)));
+    }
+
+    #[test]
+    fn admitted_terminal_requests_survive_eof_until_the_primary_fallback() {
+        let clients = Clients::new();
+        let (primary, _primary_peer) = UnixStream::pair().unwrap();
+        let primary = clients.admit(primary).unwrap();
+        let (terminal, _terminal_peer) = UnixStream::pair().unwrap();
+        let lane = clients
+            .admit_terminal(terminal, &clients.terminal_token(primary).unwrap())
+            .unwrap();
+        let Peer::Terminal(epoch) = lane else {
+            unreachable!()
+        };
+        clients.left_peer(lane);
+        assert!(!clients.current(lane), "the reply socket is gone");
+        assert!(
+            clients.accepts_terminal_requests(epoch),
+            "queued requests still belong to the primary"
+        );
+        assert!(clients.fence_terminal(primary));
+        assert!(
+            !clients.accepts_terminal_requests(epoch),
+            "fallback retires the previous channel"
+        );
+        assert!(clients.current(Peer::Primary(primary)));
     }
 }

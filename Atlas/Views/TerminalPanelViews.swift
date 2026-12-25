@@ -169,7 +169,7 @@ struct TerminalPanelView: View {
                 if !tab.computer.isEmpty { HostHelperUpdateBanner(hostID: tab.computer) }
                 if let client = panel.client(for: tab) {
                     ManagedTerminal(registry: panel.registry, client: client, terminalID: tab.id,
-                                    state: tab.ended ? .exited : .running, focusRequest: panel.focusRequest)
+                                    state: tab.ended ? .exited : .running, createdAt: tab.createdAt, focusRequest: panel.focusRequest)
                     if tab.ended {
                         Text(TerminalPanelText.exited(tab.exitCode)).font(.system(size: AtlasTheme.TextSize.caption))
                             .foregroundStyle(AtlasTheme.muted).frame(maxWidth: .infinity, alignment: .leading)
