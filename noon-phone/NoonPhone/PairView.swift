@@ -40,7 +40,8 @@ struct PairView: View {
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 HStack(spacing: 24) {
                     Button("Licenses") { showingLicenses = true }
-                    Link("Privacy", destination: LicensesView.privacyPolicy)
+                    Link("Privacy", destination: NoonWebsite.privacy)
+                    Link("Support", destination: NoonWebsite.support)
                 }
                 .font(.footnote)
                 CopyConnectionDetails().font(.footnote).labelStyle(.titleOnly)

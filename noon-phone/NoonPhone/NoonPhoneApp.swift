@@ -1,6 +1,11 @@
 import NoonPhoneKit
 import SwiftUI
 
+enum NoonWebsite {
+    static let privacy = URL(string: "https://thenoonlight.com/privacy/")!
+    static let support = URL(string: "https://thenoonlight.com/support/")!
+}
+
 // PH4, PH9: Noon for iPhone. Pair once with the QR code in Noon's Settings on the Mac;
 // then see every task Noon has open, and open one to watch its terminal and type to its
 // agent, from any network (NoonLink: directly, or through the Mac's relay).

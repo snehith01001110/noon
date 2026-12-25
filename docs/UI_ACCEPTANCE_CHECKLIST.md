@@ -1866,6 +1866,11 @@ and on 14 a pane divider shows no resize cursor; both are expected.
 
 ## Noon for iPhone — manual acceptance pending
 
+- [ ] Tap **Support** on the pairing screen. Pair with a disposable Mac setup,
+  then open **Support** from the task list’s menu. Both links open the Noon
+  support page in the browser. Returning to Noon leaves the pairing and task
+  list available.
+
 - [ ] With the iPhone offline and unpaired, tap **Try a Demo**. Open a sample
   task, type into its terminal, and check both screens say Demo. Tap
   **Leave Demo** and verify the app returns to pairing without a notification
