@@ -23,6 +23,9 @@ public final class RuntimeClient: @unchecked Sendable {
     private let beforeOutputDelivery: (@Sendable () -> Void)?
     private var disconnectReason: RuntimeFailure?
     private var disconnectHandler: (@Sendable (RuntimeFailure) -> Void)?
+    /// An older helper accepts stop/close by ID only. Serialize recreation of
+    /// those IDs with a confirmed helper update on this relay.
+    private var helperUpdateDraining = false
     /// Atlas asked the task service to stop (`shutdown`): its output closing is then
     /// that stop, not a disconnect. Touched only on `queue`.
     private var shutdownRequested = false
@@ -384,6 +387,10 @@ public final class RuntimeClient: @unchecked Sendable {
             } catch { continuation.resume(throwing: error); return }
             queue.async { [self] in
                 guard !closed else { continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return }  // user-text: internal
+                if helperUpdateDraining, method == "session.resume" || method == "terminal.open" {
+                    continuation.resume(throwing: RuntimeFailure("Noon is updating the helper on this computer. Try again after it reconnects.", code: "helper_update_draining"))
+                    return
+                }
                 if large, !framesV2Available {
                     continuation.resume(throwing: RuntimeFailure("Request exceeds 64 KiB", code: RuntimeFailure.requestTooLarge)); return
                 }
@@ -951,6 +958,23 @@ public final class RuntimeClient: @unchecked Sendable {
             if let disconnectReason { handler(disconnectReason) } else { disconnectHandler = handler }
         }
     }
+    func holdHelperUpdateLifecycle() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            queue.async { [self] in
+                guard !closed, !helperUpdateDraining else {
+                    continuation.resume(throwing: RuntimeFailure("The helper connection changed. Open Update Now again."))
+                    return
+                }
+                helperUpdateDraining = true
+                continuation.resume()
+            }
+        }
+    }
+
+    func releaseHelperUpdateLifecycle() {
+        queue.async { [self] in helperUpdateDraining = false }
+    }
+
     /// Close only this child/relay, without sending shutdown to its task service.
     public func disconnect() { queue.async { [self] in fail(RuntimeFailure("Disconnected")) } }
 

@@ -23,6 +23,10 @@ def main():
                 if line.startswith('FIXTURE_ACTION '):
                     action=line.strip().split()[1]
                     if action=='verify-old-binary':fixture.exec('test','-x',f'/home/noon/.noon/runtime/{old_build}/atlas-runtime')
+                    elif action=='verify-terminal-ready':
+                        fixture.exec('sh', '-c', 'for i in $(seq 50); do if test -s /home/noon/update-fixture-terminal.pid; then kill -0 "$(cat /home/noon/update-fixture-terminal.pid)" && exit 0; fi; sleep 0.1; done; exit 1')
+                    elif action=='verify-terminal-closed':
+                        fixture.exec('sh', '-c', 'pid="$(cat /home/noon/update-fixture-terminal.pid)"; test ! -e "/proc/$pid/stat" || test "$(awk \'{print $3}\' "/proc/$pid/stat")" = Z')
                     else:raise RuntimeError(action)
                     process.stdin.write('done\n');process.stdin.flush()
                 else:print(line.rstrip(),flush=True)

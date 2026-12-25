@@ -43,6 +43,10 @@ public actor HostConnection {
     private var generation: UInt64 = 0
     private var helperHasTerminals = false
     private var drainingHelper = false
+    private var helperCloseGrace: ContinuousClock.Instant?
+    /// A helper that reports `terminal.close` before its two-second SIGHUP
+    /// grace ends must still be there for its final process cleanup.
+    private static let terminalCloseGrace: Duration = .seconds(3)
 
     public init(host: SSHHost, dataDirectory: URL, bundle: RemoteRuntimeBundle,
                 configuration: SSHConnectionConfiguration = SSHConnectionConfiguration(),
@@ -205,7 +209,7 @@ public actor HostConnection {
     }
 
     public func previewHelperUpdate() async throws -> HostHelperUpdatePlan {
-        guard let client, case .connected(_, .waiting) = state else { throw helperUpdateChanged }
+        guard !drainingHelper, let client, case .connected(_, .waiting) = state else { throw helperUpdateChanged }
         let epoch = generation
         let plan = try await readHelperWork(client, epoch: epoch)
         guard self.client === client, case .connected(_, .waiting) = state else { throw helperUpdateChanged }
@@ -219,6 +223,8 @@ public actor HostConnection {
         drainingHelper = true
         defer { drainingHelper = false }
         let epoch = generation
+        try await plan.client.holdHelperUpdateLifecycle()
+        defer { plan.client.releaseHelperUpdateLifecycle() }
         let current = try await readHelperWork(plan.client, epoch: epoch)
         guard plan.covers(current) else { throw helperUpdateChanged }
         for task in current.tasks where task.state != .stopping {
@@ -235,7 +241,12 @@ public actor HostConnection {
         }
         for terminal in current.terminals {
             try verifyUpdateClient(plan.client, epoch: epoch)
-            try await plan.client.closeTerminal(id: terminal.id)
+            defer { helperCloseGrace = ContinuousClock.now + Self.terminalCloseGrace }
+            do { try await plan.client.closeTerminal(id: terminal.id) }
+            catch {
+                let work = try await readHelperWork(plan.client, epoch: epoch)
+                if work.terminals.contains(where: { $0.id == terminal.id }) { throw error }
+            }
         }
         let deadline = ContinuousClock.now + .seconds(60)
         repeat {
@@ -243,7 +254,11 @@ public actor HostConnection {
             let timeout = min(10, Double(remaining.seconds) + Double(remaining.attoseconds) / 1e18)
             guard timeout > 0 else { break }
             let work = try await readHelperWork(plan.client, epoch: epoch, timeout: timeout)
-            if work.tasks.isEmpty, work.terminals.isEmpty { return }
+            if work.tasks.isEmpty, work.terminals.isEmpty {
+                if let helperCloseGrace { try await ContinuousClock().sleep(until: helperCloseGrace) }
+                try verifyUpdateClient(plan.client, epoch: epoch)
+                return
+            }
             guard plan.covers(work) else { throw helperUpdateChanged }
             try await Task.sleep(for: .milliseconds(250))
         } while ContinuousClock.now < deadline
@@ -290,8 +305,13 @@ public actor HostConnection {
             let work = try await readHelperWork(connected, epoch: epoch)
             guard !drainingHelper else { return false }
             notice = .waiting(tasks: work.tasks.count, terminals: work.terminals.count)
+            if !work.terminals.isEmpty {
+                helperCloseGrace = nil
+            } else if helperCloseGrace == nil, case .connected(_, .waiting(_, let previousTerminals, _)) = state, previousTerminals > 0 {
+                helperCloseGrace = ContinuousClock.now + Self.terminalCloseGrace
+            }
         }
-        guard notice == .waiting(tasks: 0) else {
+        guard notice == .waiting(tasks: 0), helperCloseGrace.map({ $0 <= .now }) != false else {
             publishHelperStatus(build: build, notice: notice)
             return false
         }

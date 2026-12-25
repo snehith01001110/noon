@@ -43,6 +43,11 @@ import Foundation
         var shells: [UserTerminal] = []
         if case .array(let capabilities) = oldHello["capabilities"], capabilities.contains(.string("terminals_v1")) {
             shells = [try await oldClient.openTerminal(id: "update-fixture-shell", root: .project(projectID), columns: 80, rows: 24)]
+            let cmd = "exec /bin/sh -c 'trap \"\" HUP; echo $$ > /home/noon/update-fixture-terminal.pid; exec sleep 120'\n"
+            _ = try await oldClient.request("terminal.input", params: .object([
+                "id": .string(shells[0].id), "data": .string(Data(cmd.utf8).base64EncodedString()),
+            ]))
+            await action("verify-terminal-ready")
         }
         await old.disconnect()
         let app = try connection(current)
@@ -79,7 +84,17 @@ import Foundation
         }
         let confirm = try await app.previewHelperUpdate()
         try require(confirm.tasks.map(\.id) == [id] && confirm.terminals.map(\.id) == shells.map(\.id), "Confirmation scope changed")
-        try await app.confirmHelperUpdate(confirm)
+        let updating = Task { try await app.confirmHelperUpdate(confirm) }
+        if let shell = shells.first {
+            try await until("The confirmed terminal did not close") {
+                (try? await restored.listTerminals().terminals.contains { $0.id == shell.id }) == false
+            }
+            do {
+                _ = try await restored.request("session.resume", params: .object(["id": .string(id)]))
+                throw RuntimeFailure("Resume was admitted while the old helper was being drained")
+            } catch let failure as RuntimeFailure where failure.code == "helper_update_draining" {}
+        }
+        try await updating.value
         try await until("Idle helper did not update to the current bundle") { await app.state == .connected(build: current.build) }
         guard let updated = await app.client else { throw RuntimeFailure("Missing updated helper") }
         let updatedHello = try await updated.request("hello"), snapshot = try await updated.snapshot()
@@ -87,6 +102,7 @@ import Foundation
         try require(snapshot.sessions.contains { $0.id == id && $0.state == .stopped && $0.workspace == baseline.workspace && $0.branch == baseline.branch && $0.baseCommit == baseline.baseCommit && $0.createdAt == baseline.createdAt }, "Confirmed update lost history or workspace")
         let afterUpdate = try await updated.listTerminals()
         try require(afterUpdate.running == 0, "Confirmed terminal remained open")
+        if !shells.isEmpty { await action("verify-terminal-closed") }
         _ = try await updated.request("session.resume", params: .object(["id": .string(id)]), timeout: 30)
         try await until("Task could not resume after update") {
             (try? await updated.snapshot().sessions.contains { $0.id == id && $0.state == .running && $0.workspace == baseline.workspace }) == true
