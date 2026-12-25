@@ -13,6 +13,7 @@ use std::os::unix::{ffi::OsStrExt, fs::OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+mod index;
 mod single;
 pub use single::{Change, NEW_FILE};
 
@@ -26,6 +27,7 @@ const LFS_SECONDS: Duration = Duration::from_secs(2);
 pub struct GitReader {
     pub root: PathBuf,
     pub overrides: Vec<OsString>,
+    /// Their names; `overrides` turns them off.
     disabled_filters: BTreeSet<String>,
     preserve_config: bool,
     original_objects: bool,
@@ -107,18 +109,16 @@ impl GitReader {
             }) {
                 reader.disabled_filters.insert(name.into());
             }
-            reader.overrides.push("-c".into());
-            reader.overrides.push(
-                format!(
-                    "{key}={}",
-                    if key.ends_with(".required") {
-                        "false"
-                    } else {
-                        ""
-                    }
-                )
-                .into(),
-            );
+            // Not `-c key=value`, which ends the key at its first `=`: a filter may be
+            // named `a=b`. The variables are set by `git_command`.
+            let value = if key.ends_with(".required") {
+                "NOON_GIT_FALSE"
+            } else {
+                "NOON_GIT_EMPTY"
+            };
+            reader
+                .overrides
+                .push(format!("--config-env={key}={value}").into());
         }
         Ok(reader)
     }
@@ -735,6 +735,8 @@ impl GitReader {
             .env("GIT_TRACE2_EVENT", "0")
             .env("GIT_TRACE2", "0")
             .env("GIT_TRACE2_PERF", "0")
+            .env("NOON_GIT_FALSE", "false")
+            .env("NOON_GIT_EMPTY", "")
             .args([
                 "--no-pager",
                 "-c",
@@ -951,6 +953,7 @@ pub struct Review {
     head: Option<String>,
     target: Option<(String, String)>,
     counts: Option<(u64, u64)>,
+    index: std::cell::OnceCell<index::PrivateIndex>,
 }
 /// Fails closed unless `root` is its own top level and shares the registered common directory.
 pub fn verify_identity(git: &GitReader, common: &Path) -> Result<()> {
@@ -1009,6 +1012,7 @@ impl Review {
             head: None,
             target: None,
             counts: None,
+            index: Default::default(),
         };
         review.head = review.git.text(&["rev-parse", "HEAD"]).ok();
         // The comparison is extra: a project folder that moved or changed identity
@@ -1050,7 +1054,7 @@ impl Review {
         args.extend_from_slice(extra);
         args.extend_from_slice(commits);
         args.push("--");
-        let raw = self.git.bytes(&args)?;
+        let raw = self.listed(&args)?;
         let mut parts = raw.split(|b| *b == 0).filter(|p| !p.is_empty());
         let mut result = BTreeMap::new();
         while let Some(status) = parts.next() {
@@ -1100,8 +1104,7 @@ impl Review {
             args.insert(2, "--cached");
         }
         for record in self
-            .git
-            .bytes(&args)?
+            .listed(&args)?
             .split(|b| *b == 0)
             .filter(|p| !p.is_empty())
         {
@@ -1121,7 +1124,7 @@ impl Review {
         let mut files: BTreeMap<Vec<u8>, ChangedFile> = BTreeMap::new();
         let mut args = self.diff_args("--name-status");
         args.insert(2, "-z");
-        let raw = self.git.bytes(&args)?;
+        let raw = self.listed(&args)?;
         let mut parts = raw.split(|b| *b == 0).filter(|p| !p.is_empty());
         while let Some(status) = parts.next() {
             let path = parts.next().context("Incomplete Git file listing")?;
@@ -1277,7 +1280,7 @@ impl Review {
         }
         // The index side of `git diff --raw`: object IDs as hex only, so no path
         // ever enters Git's object syntax.
-        let raw = self.git.bytes(&[
+        let raw = self.listed(&[
             "diff",
             "--raw",
             "-z",
@@ -1380,7 +1383,7 @@ impl Review {
                 args.insert(2, "--cached".into());
             }
             args.push(OsStr::from_bytes(&path).to_owned());
-            self.git.command(&args, PATCH_LIMIT, false)?
+            self.git.with_index(self.index()?, &args, PATCH_LIMIT)?
         };
         let binary = file.binary || bytes.contains(&0);
         Ok(

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(in crate::review) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -23,15 +23,15 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
-struct Fixture {
+pub(in crate::review) struct Fixture {
     _dir: tempfile::TempDir,
-    root: PathBuf,
-    task: PathBuf,
+    pub root: PathBuf,
+    pub task: PathBuf,
     base: String,
 }
 
 impl Fixture {
-    fn new() -> Fixture {
+    pub fn new() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let top = dir.path().canonicalize().unwrap();
         let (root, task) = (top.join("project"), top.join("task"));
@@ -58,13 +58,14 @@ impl Fixture {
         }
     }
 
-    fn write(&self, file: &str, text: impl AsRef<[u8]>) {
+    pub fn write(&self, file: &str, text: impl AsRef<[u8]>) {
         let path = self.task.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
 
-    fn change(&self, file: &str) -> Result<Change> {
+    /// The task's review, as Changes makes it.
+    pub fn review(&self) -> Result<Review> {
         let session: crate::database::Session = serde_json::from_value(serde_json::json!({
             "id": "t", "project_id": "p", "title": "t", "provider": "test", "program": "true",
             "args": [], "workspace": self.task.to_str().unwrap(), "branch": "atlas/t",
@@ -73,8 +74,11 @@ impl Fixture {
         }))
         .unwrap();
         let deadline = Instant::now() + Duration::from_secs(20);
-        Review::until(session, &self.root.join(".git"), &self.root, deadline)?
-            .change(file.as_bytes())
+        Review::until(session, &self.root.join(".git"), &self.root, deadline)
+    }
+
+    fn change(&self, file: &str) -> Result<Change> {
+        self.review()?.change(file.as_bytes())
     }
 
     fn patch(&self, file: &str) -> (String, bool) {
