@@ -160,7 +160,11 @@ struct RemoveAtlasDataView: View {
             if let unsaved = store.workspace.workbench.eraseRefusal {
                 Text(unsaved).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
             }
-            if let problem { Text(problem).foregroundStyle(AtlasTheme.danger).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+            if let problem {
+                Text(([problem] + removalNotes).joined(separator: "\n\n"))
+                    .foregroundStyle(AtlasTheme.danger).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         } buttons: {
             Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(erasing)
             Button("Remove All Data and Quit…", role: .destructive) { confirming = true }
@@ -231,8 +235,7 @@ struct RemoveAtlasDataView: View {
         removalNotes.append(contentsOf: outcome.notes)
         guard outcome.failed.isEmpty else {
             refresh()
-            let summary = FinishedTasksText.outcome(deleted: outcome.deleted.count, bytes: outcome.bytes, failed: outcome.failed)
-            problem = ([summary].compactMap { $0 } + removalNotes).joined(separator: "\n\n")
+            problem = FinishedTasksText.outcome(deleted: outcome.deleted.count, bytes: outcome.bytes, failed: outcome.failed)
             return
         }
         do {
