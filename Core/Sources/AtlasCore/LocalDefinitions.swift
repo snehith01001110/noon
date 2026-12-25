@@ -15,7 +15,7 @@ extension EditorText {
     private func localDefinition(of name: SourceName, language: FileLanguage, outline: FileSymbols, depth: Int) -> NSRange? {
         guard name.access == .plain, let patterns = SourcePatterns(language) else { return nil }
         let brackets = SourceBrackets(text, NSRange(location: 0, length: name.range.location), patterns, interpolates: language != .java)
-        let lookup = LocalLookup(text: self, name: name, patterns: patterns, brackets: brackets)
+        let lookup = LocalLookup(text: self, name: name, patterns: patterns, brackets: brackets, isKotlin: language == .kotlin)
         // Code in a text of several lines has its own names first; `#{…}` in it has the file's.
         if depth < 4, let start = brackets.openString, let found = definition(of: name, language: language, inStringFrom: start, depth: depth + 1) { return found }
         // The file's own, unless only the text has it: taken apart, a loop's, one in an `if`.
@@ -36,7 +36,7 @@ extension EditorText {
     public func anyDefinition(of name: SourceName, language: FileLanguage) -> NSRange? {
         guard let patterns = SourcePatterns(language) else { return nil }
         let whole = NSRange(location: 0, length: length), brackets = SourceBrackets(text, whole, patterns, interpolates: language != .java)
-        let found = LocalLookup(text: self, name: name, patterns: patterns, brackets: brackets).definitions(patterns.definition(of: name.name), whole).map(\.name)
+        let found = LocalLookup(text: self, name: name, patterns: patterns, brackets: brackets, isKotlin: language == .kotlin).definitions(patterns.definition(of: name.name), whole).map(\.name)
         return found.last { $0.location <= name.range.location } ?? found.first
     }
 }
@@ -46,6 +46,7 @@ private struct LocalLookup {
     let name: SourceName
     let patterns: SourcePatterns
     let brackets: SourceBrackets
+    let isKotlin: Bool
     private var string: NSString { text.text }
     private var cursor: Int { name.range.location }
     /// Up to the end of the cursor's line: whether that defines something is told by all of it.
@@ -295,7 +296,7 @@ private struct LocalLookup {
         if [0x3A, 0x2E, 0x3C].contains(before) || (before == 0x3D && after != 0x3D) || [0x3E, 0x3C, 0x2E, 0x28].contains(after) { return false }  // : . < =
         if patterns == .swift { return [0x7B, 0x28, 0x2C, 0x5D].contains(before) && ([0x2C, 0x29, 0x3A, 0x2D].contains(after) || ["in", "async", "throws"].contains(next)) }
         // Kotlin's type of a function, `change: (Row) -> Row`.
-        if patterns == .jvm, isType(NSRange(location: whole.location, length: 0)) { return false }
+        if isKotlin, string.character(at: whole.location) == 0x28, isType(NSRange(location: whole.location, length: 0)) { return false }
         // A `match`'s arm: a field's name, `{ path: name }`, a condition's.
         if patterns == .rust, string.character(at: NSMaxRange(whole) - 1) == 0x3E, after == 0x3A || ![0x28, 0x7B, 0x2C, 0x26, 0x5B, 0x40, 0x0A].contains(before) && !startsLine(range) { return ["ref", "mut"].contains(word(before: range.location)) && after != 0x3A }
         // A type, before the name.

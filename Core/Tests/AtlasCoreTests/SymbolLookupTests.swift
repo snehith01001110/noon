@@ -211,6 +211,12 @@ func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     (.java, [[2, 4]], "class A {\n    void go(List<Row> rows) {\n        rows.map(«name» -> na¦me.a());\n    }\n}"),
     (.java, [[2, 4]], "class A {\n    void go(List<Row> rows) {\n        rows.reduce((a, «b») -> ¦b.a());\n    }\n}"),
     (.kotlin, [[1, 3]], "fun go(rows: List<Row>) {\n    rows.map { «name» -> na¦me.a() }\n}"),
+    // A lambda after `:` or another arrow is one too.
+    (.java, [[2, 4]], "class A {\n    void go(boolean on) {\n        F f = on ? null : («name») -> g(na¦me);\n    }\n}"),
+    (.java, [[2, 4]], "class A {\n    void go() {\n        F f = a -> («name») -> g(a, na¦me);\n    }\n}"),
+    (.java, [[2, 6]], "class A {\n    F go(Kind kind) {\n        return switch (kind) {\n            case ONE -> (a, «name») -> { return g(na¦me); };\n        };\n    }\n}"),
+    (.kotlin, [[1, 3]], "fun go(rows: List<Row>) {\n    rows.map { a -> { «name» -> g(a, na¦me) } }\n}"),
+    (.kotlin, [[1, 5]], "fun go(kind: Int) {\n    when (kind) {\n        1 -> { «name»: Int -> g(na¦me) }\n    }\n}"),
     (.kotlin, [[1, 6]], "fun go(«name»: String, a: Any) {\n    when (a) {\n        is Int -> na¦me\n        else -> a\n    }\n}"),
     (.rust, [[1, 3]], "fn go(a: u8, name: u8) {\n    use_it(a | name | 3);\n    let x = |b| b + 1; use_it(¦b);\n}"),
     (.php, [], "<?php\n$names = array_map(fn($«item») => $it¦em->name, $items);"),
