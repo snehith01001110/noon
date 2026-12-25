@@ -91,14 +91,14 @@ mod tests {
     #[test]
     fn relaxed_writes_get_a_synced_one_within_five_seconds() {
         let dir = tempfile::tempdir().unwrap();
-        let connection = Connection::open(dir.path().join("t.sqlite3")).unwrap();
+        let mut connection = Connection::open(dir.path().join("t.sqlite3")).unwrap();
         connection
             .pragma_update(None, "journal_mode", "WAL")
             .unwrap();
         connection
             .execute_batch("CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             .unwrap();
-        crate::health::install(&connection).unwrap();
+        crate::health::install(&mut connection).unwrap();
         let stamps = || -> i64 {
             connection
                 .query_row(
