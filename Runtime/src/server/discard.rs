@@ -56,6 +56,7 @@ pub(super) enum Permission {
     /// Each one's state as the user confirmed it.
     Told(BTreeMap<String, String>),
     Nothing,
+    Records,
     Free(Free, Option<Wanted>),
 }
 
@@ -64,6 +65,7 @@ pub(super) struct Discarded {
     ids: Vec<String>,
     reason: Reason,
     free: Option<Free>,
+    records_only: bool,
     result: std::result::Result<Vec<workspace_discard::Left>, workspace_discard::Failure>,
 }
 
@@ -75,6 +77,8 @@ struct Intent {
     states: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     free: Option<Free>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    records_only: bool,
 }
 
 impl Discards {
@@ -203,13 +207,14 @@ impl Server {
     ) -> Result<()> {
         let (states, free) = match &permission {
             Permission::Told(states) => (states.clone(), None),
-            Permission::Nothing => Default::default(),
+            Permission::Nothing | Permission::Records => Default::default(),
             Permission::Free(free, _) => (BTreeMap::new(), Some(free.clone())),
         };
         let intent = Intent {
             version: 1,
             states,
             free,
+            records_only: matches!(permission, Permission::Records),
         };
         self.db.0.execute(
             "INSERT INTO metadata(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -319,6 +324,22 @@ impl Server {
         self.start_discard(id, ids, Permission::Nothing, Reason::Swept)
     }
 
+    /// Delete records whose workspace was already freed, on the same worker as Remove.
+    pub(super) fn discard_records(
+        &mut self,
+        ids: Vec<String>,
+        request: Option<String>,
+    ) -> Result<()> {
+        self.discardable(&ids)?;
+        let id = ids[0].clone();
+        match request {
+            Some(request) => {
+                self.start_recorded(&id, ids, Permission::Records, Reason::Asked(request))
+            }
+            None => self.start_discard(&id, ids, Permission::Records, Reason::Swept),
+        }
+    }
+
     fn start_discard(
         &mut self,
         id: &str,
@@ -327,8 +348,15 @@ impl Server {
         reason: Reason,
     ) -> Result<()> {
         let mut targets = Vec::new();
+        let mut histories = Vec::new();
         for each in &ids {
             let session = self.db.session(each)?;
+            if !matches!(permission, Permission::Free(..)) {
+                histories.push(workspace_loss::own_path(&session, &self.dir)?);
+            }
+            if matches!(permission, Permission::Records) {
+                continue;
+            }
             // Freed before: whoever uses what is left of its branch keeps it, and the
             // records go all the same.
             if matches!(reason, Reason::Swept)
@@ -348,7 +376,7 @@ impl Server {
                         .get(each)
                         .cloned()
                         .map_or(Consent::Nothing, Consent::Told),
-                    Permission::Nothing => Consent::Nothing,
+                    Permission::Nothing | Permission::Records => Consent::Nothing,
                     Permission::Free(free, _) => {
                         free.target
                             .clone()
@@ -382,6 +410,7 @@ impl Server {
         let data = self.dir.clone();
         let tx = self.tx.clone();
         let task = id.to_owned();
+        let records_only = matches!(permission, Permission::Records);
         let mut free = match permission {
             Permission::Free(free, _) => Some(free),
             _ => None,
@@ -394,7 +423,13 @@ impl Server {
                         free.bytes =
                             workspace_loss::size(&targets[0].session, Duration::from_secs(120));
                     }
-                    workspace_discard::discard(&targets, &data)
+                    let left = workspace_discard::discard(&targets, &data)?;
+                    if !histories.is_empty() {
+                        workspace_discard::step("agent_history");
+                        crate::agent_history::remove(&histories)
+                            .map_err(|error| workspace_discard::Failure { error, begun: true })?;
+                    }
+                    Ok(left)
                 }))
                 .unwrap_or_else(|_| {
                     Err(workspace_discard::Failure {
@@ -407,6 +442,7 @@ impl Server {
                     ids,
                     reason,
                     free,
+                    records_only,
                     result,
                 })));
             });
@@ -425,6 +461,7 @@ impl Server {
             ids,
             reason,
             free,
+            records_only,
             result,
         } = done;
         for key in self.discards.running.remove(&id).unwrap_or_default() {
@@ -446,7 +483,11 @@ impl Server {
                 .map(|()| {
                     self.discards.retry.remove(&id);
                     let notes: Vec<&String> = left.iter().filter_map(|l| l.note.as_ref()).collect();
-                    json!({"id": id, "removed": true, "notes": notes})
+                    if records_only {
+                        json!({})
+                    } else {
+                        json!({"id": id, "removed": true, "notes": notes})
+                    }
                 })
                 .inspect_err(|error| {
                     self.discards
@@ -538,7 +579,7 @@ impl Server {
         }
         // With a copy still kept the record stays, and the sweep takes both later.
         if session.archived {
-            if let Err(error) = self.delete_task(id) {
+            if let Err(error) = self.delete_task(id, None) {
                 diag!("removed task {id}: its record stays for now: {error:#}");
             }
         }
@@ -635,7 +676,12 @@ impl Server {
                     let Some(free) = intent.free else {
                         let ids = self.with_copies(&id)?;
                         self.discardable(&ids)?;
-                        return Ok(Some((Permission::Told(intent.states), ids)));
+                        let permission = if intent.records_only {
+                            Permission::Records
+                        } else {
+                            Permission::Told(intent.states)
+                        };
+                        return Ok(Some((permission, ids)));
                     };
                     let folder = self.db.session(&id)?.workspace;
                     if std::fs::symlink_metadata(folder).is_ok() {

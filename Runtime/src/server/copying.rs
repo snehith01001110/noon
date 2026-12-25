@@ -349,7 +349,7 @@ impl Server {
     /// guards a session's delete has (not busy, its workspace fully cleaned
     /// up), in one transaction, or nothing goes and the first project that
     /// blocks is named. A copy can be deleted alone under the same guards.
-    pub(super) fn delete_task(&mut self, id: &str) -> Result<Value> {
+    pub(super) fn delete_task(&mut self, id: &str, request: Option<String>) -> Result<()> {
         let ids = self.with_copies(id)?;
         for (index, each) in ids.iter().enumerate() {
             let whose = || {
@@ -379,8 +379,7 @@ impl Server {
                 );
             }
         }
-        self.drop_records(&ids)?;
-        Ok(json!({}))
+        self.discard_records(ids, request)
     }
 
     /// A task and its copies; a copy alone.

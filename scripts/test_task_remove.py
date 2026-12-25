@@ -245,6 +245,46 @@ class TaskRemoveTests(unittest.TestCase):
             self.client = runtime.Client(self.directory); self.client.call('hello')
             self.assert_no_trace(s)
 
+    def test_provider_history_matches_the_workspace_even_after_restart(self):
+        task = self.ended('true')
+        other = self.ended('true')
+        claude = self.root / 'claude-profile'
+        codex = self.root / 'codex-profile'
+        states = {task['id']: self.look(task)['state']}
+        for session in (task, other):
+            workspace = session['workspace']
+            bucket = ''.join(c if c.isascii() and c.isalnum() else '-' for c in workspace)
+            transcript = claude / 'projects' / bucket / f"{session['id']}.jsonl"
+            transcript.parent.mkdir(parents=True)
+            transcript.write_text(json.dumps({'type': 'user', 'cwd': workspace}) + '\n')
+            # Lossy Claude bucket encoding is never proof by itself.
+            if session == task:
+                collision = transcript.with_name(f'{uuid.uuid4()}.jsonl')
+                collision.write_text(json.dumps({'type': 'user', 'cwd': workspace + '-other'}) + '\n')
+            for directory in (codex / 'sessions/2026/12/25', codex / 'archived_sessions'):
+                directory.mkdir(parents=True, exist_ok=True)
+                (directory / f"rollout-{session['id']}.jsonl").write_text(
+                    json.dumps({'type': 'session_meta', 'payload': {'cwd': workspace}}) + '\n')
+        settings = claude / '.claude.json'
+        settings.write_text(json.dumps({'keep': True, 'projects': {
+            session['workspace']: {'accepted': True} for session in (task, other)
+        }}))
+        profiles = dict(CLAUDE_CONFIG_DIR=str(claude), CODEX_HOME=str(codex))
+        self.restart(**profiles, ATLAS_TEST_DISCARD_DIE='agent_history')
+        with self.assertRaises(Exception):
+            self.discard(task, states=states)
+        self.client.process.wait(timeout=20)
+        self.restart(**profiles)
+        self.assert_no_trace(task)
+        self.assertEqual(json.loads(settings.read_text()), {
+            'keep': True, 'projects': {other['workspace']: {'accepted': True}},
+        })
+        self.assertFalse(list(claude.rglob(f"{task['id']}.jsonl")))
+        self.assertTrue(collision.is_file())
+        self.assertEqual(len(list(claude.rglob(f"{other['id']}.jsonl"))), 1)
+        self.assertFalse(list(codex.rglob(f"rollout-{task['id']}.jsonl")))
+        self.assertEqual(len(list(codex.rglob(f"rollout-{other['id']}.jsonl"))), 2)
+
     def test_an_interrupted_removal_never_deletes_later_work(self):
         s = self.ended('true'); p = Path(s['workspace']); states = {s['id']: self.look(s)['state']}
         self.client.process.kill(); self.client.process.wait()

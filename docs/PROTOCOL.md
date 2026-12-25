@@ -1380,7 +1380,11 @@ tasks that no longer exist is cleared at each start.
 record, events, output, activity, merge history, per-task metadata and the
 draft it was started from (unless another task uses it) for good, only after its workspace was freed and with no
 runner, merge or workspace operation in progress. A removed project whose last
-task it was leaves the database too.
+task it was leaves the database too. When the task record goes, the runtime also
+removes Claude Code project and transcript records and Codex rollout files it can
+attribute to that exact workspace. It checks the provider's login-environment
+directories and deletes on the host that owned the workspace. Releasing a
+workspace while keeping its task record keeps provider history.
 
 ### Removing a task (WL4, `session_discard_v1`)
 

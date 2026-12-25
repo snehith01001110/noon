@@ -20,6 +20,7 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod activity;
 mod agent_choice;
+mod agent_history;
 mod agent_options;
 mod agent_title;
 // AC1: what Noon tells an agent about the other tasks.

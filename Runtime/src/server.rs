@@ -849,13 +849,6 @@ impl Server {
                 }
                 Ok(json!({"erased":true,"repositories_kept":kept}))
             }
-            "session.delete" => {
-                // CL5: only after a full cleanup removed its workspace and Git
-                // bookkeeping; the record and its history then go for good
-                // (XP7: a task's copies with it).
-                let id = field(&request.params, "id")?.to_owned();
-                self.delete_task(&id)
-            }
             "session.acknowledge" => {
                 if self
                     .reconciling
@@ -1395,6 +1388,11 @@ impl Server {
                 "Noon is already checking for agents; try again shortly",
                 || Ok(json!(crate::tools::providers())),
             );
+        }
+        if request.method == "session.delete" {
+            // CL5: delete the task and its copies after their workspaces are gone.
+            let id = field(&request.params, "id")?;
+            return self.delete_task(id, Some(request.id.clone()));
         }
         if request.method == "session.discard" {
             return self.discard(request);
