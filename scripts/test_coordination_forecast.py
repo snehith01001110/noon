@@ -202,5 +202,67 @@ class ForecastTests(overlay.CodegraphOverlayTests):
         self.assertEqual({f['reason'] for f in targets.values()}, {'merge_driver_configured'})
 
 
+
+class IgnoreRetryTests(ForecastTests):
+    """#189: Git failing to say which new files are ignored cost their tasks' forecasts
+    until the next commit. Nothing is edited, committed or refreshed after it."""
+    # Only its own: the others run above and in their own suite.
+    for name in dir(ForecastTests):
+        if name.startswith('test_'):
+            locals()[name] = None
+    del name
+
+    def setUp(self):
+        self.logs = Path(tempfile.mkdtemp(prefix='atlas-ignore-git-'))
+        self.addCleanup(shutil.rmtree, self.logs, True)
+        # While `fail` exists the code graph's own ignore checks fail (never the watchers').
+        wrapper = self.logs/'git'
+        wrapper.write_text(f'''#!/bin/sh
+case "$*" in *check-ignore*) if [ -e "{self.logs}/fail" ]; then
+  case "$(/bin/ps -o command= -p $PPID)" in *" index "*) echo "$PWD" >> "{self.logs}/failed"; cat > /dev/null; exit 128;; esac
+fi;; esac
+exec /usr/bin/git "$@"
+''')
+        wrapper.chmod(0o755)
+        os.environ['ATLAS_TEST_GIT'] = str(wrapper)
+        self.addCleanup(os.environ.pop, 'ATLAS_TEST_GIT', None)
+        super().setUp()
+
+    def failed(self):
+        log = self.logs/'failed'
+        return len(log.read_text().splitlines()) if log.exists() else 0
+
+    def test_forecasts_return_by_themselves_after_an_ignore_check_failed(self):
+        tasks = [self.start_shell() for _ in range(3)]
+        for number, task in enumerate(tasks):
+            self.edit(Path(task['workspace']), 1, f'line one by {number}')
+        self.settled(3)
+        (self.logs/'fail').touch()
+        for number, task in enumerate(tasks):
+            (Path(task['workspace'])/'src/new.txt').write_text(f'new in {number}\n')
+        limited = lambda: all(f and f['result'] == 'unavailable' for f in self.forecasts()[1].values())
+        self.until(lambda: self.failed() >= 3 and limited(), 'the forecasts are lost', 30)
+        # A cause that stays isn't asked about in a loop: a listing and the watchers' own
+        # deltas for each task, not dozens.
+        before = self.failed(); time.sleep(5)
+        self.assertLessEqual(self.failed(), before + 9)
+        (self.logs/'fail').unlink()
+        back = lambda: (lambda pairs: len(pairs) == 3 and all(f and f['result'] == 'conflicts' and f['count'] == 2 for f in pairs.values()))(self.forecasts()[1])
+        self.until(back, 'all three forecasts are back', 60)
+
+
+    def test_a_restart_lists_what_was_left_incomplete(self):
+        task = self.start_shell(); new = Path(task['workspace'])/'src/new.txt'
+        self.edit(Path(task['workspace']), 1, 'edited')
+        self.until(lambda: self.files(task), 'the edit', 30)
+        (self.logs/'fail').touch(); new.write_text('new\n')
+        # Saved as incomplete, not only failed: closing before that loses the delta itself.
+        self.until(lambda: self.failed() and self.live()[task['id']]['tracking_limited'], 'the check fails', 30)
+        self.client.close()
+        (self.logs/'fail').unlink()
+        self.client = overlay.runtime.Client(self.directory)
+        self.until(lambda: any('src/new.txt' in str(f) or 'c3JjL25ldy50eHQ=' in str(f) for f in self.files(task)), 'the new file, with nothing edited', 60)
+
+
 if __name__ == '__main__':
     unittest.main()

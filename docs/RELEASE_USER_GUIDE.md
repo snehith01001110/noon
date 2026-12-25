@@ -753,18 +753,26 @@ ends, and on its next start removes any left by a crash.
 
 ## Uninstalling Noon
 
-Choose Noon → Remove All Noon Data…. It checks every workspace; if any task
-is still running or a workspace keeps work (uncommitted or unmerged), it lists
-them and changes nothing. Otherwise it cleans up every workspace, removes
-Noon's folder and lock from each project's `.git`, deletes Noon's
-application data and preferences, and quits. Then move Noon to the Trash. Your
-project folders and their commits are not touched.
+Choose Noon → Remove All Noon Data…. Noon checks for running tasks and lists
+work that would be lost. After confirmation, it removes local workspaces, Noon's
+Git bookkeeping, its application data and preferences, and its login item. Then
+it quits. Move Noon to the Trash. Your project checkouts and their commits stay.
 
-Claude Code and Codex keep their own records, which Noon doesn't remove:
-Claude Code's conversation history for each task workspace in
-`~/.claude/projects/` (folders named after the workspace path), and Codex's
-sessions in `~/.codex/`. Delete them with those tools, or by hand, if you no
-longer want them.
+Use Remove Host separately for each remote computer. Removing a connected host
+defaults to deleting its `~/.noon` after its projects and tasks are cleaned up.
+If a host is unreachable, reconnect first or explicitly choose **Forget Host
+and Keep Files**.
+
+Noon removes supported Claude Code and Codex transcripts it can match to the
+exact workspace of a removed task. Provider accounts, shared settings, and
+history for other projects stay. Some Codex history may be retained when another
+conversation depends on it or when its ownership can't be established.
+
+If you deleted Noon's data folder in Finder, install or reopen Noon with the
+same data folder location and add the original projects again. Workspace
+Cleanup can then find Noon's Git records and workspaces that survived. Review
+any work it reports before removing it. A different Noon data folder keeps the
+old installation's workspaces separate.
 
 Noon launches installed coding agents with the task instructions in the
 workspace. Those agents may send prompts, code and other information to their

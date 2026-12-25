@@ -1380,7 +1380,11 @@ tasks that no longer exist is cleared at each start.
 record, events, output, activity, merge history, per-task metadata and the
 draft it was started from (unless another task uses it) for good, only after its workspace was freed and with no
 runner, merge or workspace operation in progress. A removed project whose last
-task it was leaves the database too.
+task it was leaves the database too. When the task record goes, the runtime also
+removes Claude Code project and transcript records and Codex rollout files it can
+attribute to that exact workspace. It checks the provider's login-environment
+directories and deletes on the host that owned the workspace. Releasing a
+workspace while keeping its task record keeps provider history.
 
 ### Removing a task (WL4, `session_discard_v1`)
 
@@ -1395,7 +1399,7 @@ count. `state` is opaque; the counts are part of it, and what is staged where th
 is gone, so more to lose than was shown refuses. Automatic freeing pauses for a minute after a preview.
 
 `session.discard {id, confirmed: true, states: {<session_id>: <state>}}` deletes each
-workspace's folder, its registration in `.git/worktrees`, its ISO entry
+workspace's folder, its task-specific temporary files, its registration in `.git/worktrees`, its ISO entry
 (`forget_owned`), its `atlas/<id>` branch with the branch's `[branch]` settings, and then
 the records, and replies `{id, removed: true, notes}` (a branch checked out elsewhere is
 kept and noted). It refuses, with nothing deleted, when the task runs, a state differs
@@ -1405,6 +1409,8 @@ mounted in it; `busy` means ask again. The confirmation is recorded first
 `<data>/removing/<id>` before anything else, and its files are deleted there without the
 lock. An interrupted removal is finished at the next start, and every ten minutes; if its
 folder is still in place and its state has changed, the confirmation is dropped instead.
+Codex rollouts referenced by a conversation outside the removed workspaces are
+kept and the removal reports this in `notes`.
 
 `atlas.erase {}` (capability `atlas_erase_v1`) is the runtime step of Remove
 All Atlas Data. With anything running it errors. `{check:true}` only returns
@@ -1412,9 +1418,11 @@ All Atlas Data. With anything running it errors. `{check:true}` only returns
 created and isn't fully cleaned up. Otherwise, if any task is pending, it
 returns `{erased:false, blocking:[…]}` and changes nothing. Otherwise it removes `atlas-iso` and the
 operation lock from every registered project's `.git` where nothing is
-registered and returns `{erased:true, repositories_kept:[{path,reason}]}`
-(including a repository another Atlas still has workspaces in). The
-app then shuts the runtime down, deletes its data folder and preferences, and
+registered and returns `{erased:true, repositories_kept:[{path,reason}], agent_history_kept}`
+(including a repository another Atlas still has workspaces in). The runtime
+tries to remove exact-workspace agent history for any remaining task records and
+flags history it could not safely remove. The app unregisters its login item
+before it begins removing workspaces. It then shuts the runtime down, deletes its data folder and preferences, and
 quits.
 
 ## Architecture map v1 (SM03 contract)

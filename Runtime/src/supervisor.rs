@@ -27,6 +27,8 @@ pub use events::Event;
 // TP4: the PTY's reader and the wake that ends the main loop's wait.
 mod terminal;
 use terminal::terminal_output;
+mod ending;
+use ending::{Unfinished, Watched};
 
 struct ChildState {
     child: Box<dyn portable_pty::Child + Send + Sync>,
@@ -47,19 +49,7 @@ impl OwnedChild {
         if state.exit_code.is_some() {
             return Ok(true);
         }
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        let result = unsafe {
-            libc::waitid(
-                libc::P_PID,
-                self.pid as libc::id_t,
-                &mut info,
-                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-            )
-        };
-        if result != 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        Ok(unsafe { info.si_pid() } != 0)
+        is_dead(self.pid)
     }
     fn reap(&mut self) -> Result<u32> {
         let mut state = self.state.lock().unwrap();
@@ -83,6 +73,23 @@ impl Drop for OwnedChild {
             crate::private_tmp::exit(1);
         }
     }
+}
+
+/// Whether an owned child has ended and waits to be reaped (it isn't here).
+fn is_dead(pid: i32) -> Result<bool> {
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let result = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(unsafe { info.si_pid() } != 0)
 }
 
 fn reap_undeliverable(pid: i32, terminal: &File, state: &Mutex<ChildState>) -> Result<()> {
@@ -129,34 +136,6 @@ fn discard_pending_output(terminal: &File) {
         libc::tcflush(terminal.as_raw_fd(), libc::TCIOFLUSH);
     }
 }
-/// The running agent, for the parent-death watchdog.
-struct Watched {
-    pid: i32,
-    terminal: Arc<File>,
-    state: Arc<Mutex<ChildState>>,
-}
-
-impl Watched {
-    /// Independent of stdout: backpressure must not defeat parent-death cleanup.
-    fn parent_gone(self) {
-        signal_owned(
-            self.pid,
-            self.terminal.as_raw_fd(),
-            &self.state,
-            libc::SIGTERM,
-        );
-        std::thread::sleep(Duration::from_millis(750));
-        // Reap independently of stdout: a dead but unreaped leader would remain
-        // while the main thread is blocked delivering output to a missing parent.
-        if reap_undeliverable(self.pid, &self.terminal, &self.state).is_err() {
-            // Delivery is impossible and bounded exact-child cleanup failed.
-            // Exit this supervisor to release all PTY descriptors, including
-            // reader/writer threads blocked behind undeliverable queues.
-            crate::private_tmp::exit(1);
-        }
-    }
-}
-
 fn signal_owned(pid: i32, terminal_fd: i32, state: &Mutex<ChildState>, signal: i32) {
     let state = state.lock().unwrap();
     if state.exit_code.is_none() {
@@ -264,14 +243,20 @@ fn run_owned() -> Result<()> {
             }
             // Under the lock, so the agent's start can't slip between them.
             let agent = {
-                let mut agent = watched.lock().unwrap_or_else(|e| e.into_inner());
+                let agent = watched.lock().unwrap_or_else(|e| e.into_inner());
                 closed.store(true, Ordering::SeqCst);
-                agent.take()
+                agent.clone()
             };
             if let Some(agent) = agent {
-                agent.parent_gone();
+                agent.end();
             }
         });
+    }
+    // A signal to Noon's whole process group, or to this process: as if the runtime
+    // were gone.
+    {
+        let (ending, watched, wake) = (disconnected.clone(), watched.clone(), wake.clone());
+        ending::on_signal(move || ending::signalled(&ending, &watched, &wake));
     }
     // What arrived before the agent runs: a resize or an expected write, kept
     // for it; input or an interrupt typed before there was an agent, dropped
@@ -309,16 +294,15 @@ fn run_owned() -> Result<()> {
         }
         Ok(())
     };
-    // PL3: a new task's setup (files brought along, then its project's command)
-    // before the agent, and before the launch lock: a long install never holds
-    // the project's lock. A resumed task's workspace is already set up.
+    // PL3: setup runs before the launch lock. Resumed tasks are already set up.
+    let temps = crate::task_temp::Paths::new(spec["data_dir"].as_str(), &session.id)?;
     let setup_began = std::time::Instant::now();
     if spec["resume"].as_bool() != Some(true) {
         let steps: Vec<crate::setup_run::Step> =
             serde_json::from_value(spec["setups"].clone()).unwrap_or_default();
         match crate::setup_run::run(
             &steps,
-            spec["data_dir"].as_str().map(std::path::Path::new),
+            &temps,
             &spec["login_environment"],
             &stop,
             &setup_choice,
@@ -570,7 +554,6 @@ fn run_owned() -> Result<()> {
     }
     command.cwd(&session.workspace);
     command.env("TERM", "xterm-256color");
-    command.env("ATLAS_SESSION_ID", &session.id);
     if let Some((target, prefix)) = git_observer
         .as_ref()
         .and_then(|o| o.trace_environment.as_ref())
@@ -601,6 +584,7 @@ fn run_owned() -> Result<()> {
     if stop() {
         return before_launch();
     }
+    temps.apply(&mut command, session.integration.as_deref());
     let mut early = early.into_inner();
     let spawn_began = std::time::Instant::now();
     let child = pair.slave.spawn_command(command)?;
@@ -610,11 +594,32 @@ fn run_owned() -> Result<()> {
         child,
         exit_code: None,
     }));
-    let watchdog_state = Arc::clone(&state);
     let mut owned = OwnedChild {
         state,
         pid,
         terminal: Arc::clone(&terminal),
+    };
+    // PL22: every process seen in the agent's tree, ended at Stop.
+    let mut record = crate::stop_tree::Record::new(&session.id, marker.clone()).places(
+        std::iter::once(std::path::PathBuf::from(&session.workspace)).chain(
+            all_copies
+                .iter()
+                .map(|c| std::path::PathBuf::from(&c.workspace)),
+        ),
+    );
+    record.watch_forks(pid);
+    // ST10: its looks on a thread of their own, never on this loop, which carries
+    // the terminal's keys, output and resizes.
+    let looker = Arc::new(crate::stop_tree::Looker::start(record, pid));
+    let agent = Watched {
+        pid,
+        terminal: Arc::clone(&terminal),
+        state: Arc::clone(&owned.state),
+        looker: Arc::clone(&looker),
+    };
+    let mut unfinished = Unfinished {
+        agent: agent.clone(),
+        finished: false,
     };
     // On Darwin, closing the final slave can discard unread terminal bytes.
     // Keep our slave alive through the bounded drain, including very short
@@ -625,17 +630,11 @@ fn run_owned() -> Result<()> {
     // The agent runs: the watchdog takes it, or, if the parent went meanwhile,
     // it is ended now (the reader saw the end under the same lock).
     {
-        let agent = Watched {
-            pid,
-            terminal: Arc::clone(&terminal),
-            state: watchdog_state,
-        };
         let mut slot = watched.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = Some(agent.clone());
         if disconnected.load(Ordering::SeqCst) {
             drop(slot);
-            std::thread::spawn(move || agent.parent_gone());
-        } else {
-            *slot = Some(agent);
+            std::thread::spawn(move || agent.end());
         }
     }
     let (output_tx, output_rx) = mpsc::sync_channel(64);
@@ -691,6 +690,9 @@ fn run_owned() -> Result<()> {
         })?;
     }
     let mut stopping: Option<Instant> = None;
+    // Ended by a signal, not by a Stop: it goes without an `Exited`, so the runtime
+    // (when there is one) has the task as interrupted, not as stopped or finished.
+    let mut interrupted = false;
     let mut exit_code = None;
     // PL6: the title the agent sets on its terminal, sent at most every 2 s.
     let mut titles = crate::agent_title::Scanner::default();
@@ -706,18 +708,6 @@ fn run_owned() -> Result<()> {
     let mut held_review: Option<Instant> = None;
     let mut left_running = std::collections::BTreeSet::new();
     let mut settled_commands = std::collections::BTreeSet::new();
-    // PL22: every process seen in the agent's tree, ended at Stop.
-    let mut record = crate::stop_tree::Record::new(&session.id, marker.clone()).places(
-        std::iter::once(std::path::PathBuf::from(&session.workspace)).chain(
-            all_copies
-                .iter()
-                .map(|c| std::path::PathBuf::from(&c.workspace)),
-        ),
-    );
-    record.watch_forks(pid);
-    // ST10: its looks on a thread of their own, never on this loop, which carries
-    // the terminal's keys, output and resizes.
-    let looker = crate::stop_tree::Looker::start(record, pid);
     let mut commands_sent = 0;
     // `agent_choice`: a model or effort changed in the agent's own terminal.
     let mut choices = crate::agent_choice::Tracker::new(&session.agent_options, &session.provider);
@@ -820,8 +810,10 @@ fn run_owned() -> Result<()> {
             }
         }
         if disconnected.load(Ordering::SeqCst) && stopping.is_none() {
+            looker.stopping(pid);
             owned.signal(libc::SIGTERM);
             stopping = Some(Instant::now());
+            interrupted = exit_code.is_none() && ending::signal_came();
         }
         for _ in 0..16 {
             let Some(control) = early.pop_front().or_else(|| control_rx.try_recv().ok()) else {
@@ -865,6 +857,7 @@ fn run_owned() -> Result<()> {
                     looker.stopping(pid);
                     owned.signal(libc::SIGTERM);
                     stopping = Some(Instant::now());
+                    interrupted = exit_code.is_none() && ending::signal_came();
                 }
                 Control::OwnWrite { path, until } => {
                     if let Some(watcher) = &mut workspace_watch {
@@ -887,7 +880,7 @@ fn run_owned() -> Result<()> {
             }
         }
         pending.pump(&write_tx);
-        if stopping.is_some_and(|at| at.elapsed() > Duration::from_millis(750)) {
+        if stopping.is_some_and(|at| at.elapsed() > ending::GRACE) {
             owned.signal(libc::SIGKILL);
         }
         if exit_code.is_none() && owned.exited()? {
@@ -895,11 +888,13 @@ fn run_owned() -> Result<()> {
             looker.pause();
             // PL22: after a Stop, what the agent started ends with it.
             if stopping.is_some() {
-                let names = looker.end(Duration::from_millis(750));
+                let names = looker.end(ending::GRACE);
+                unfinished.finished = true;
                 if !names.is_empty() {
                     emit(Event::LeftAfterStop { names })?;
                 }
             }
+            unfinished.finished = true;
             child_done.store(true, Ordering::SeqCst);
             drain_deadline = Some(Instant::now() + Duration::from_millis(500));
         }
@@ -941,9 +936,11 @@ fn run_owned() -> Result<()> {
                     if let Some(marker) = &marker {
                         let _ = std::fs::remove_file(marker);
                     }
-                    emit(Event::Exited {
-                        code: exit_code.unwrap(),
-                    })?;
+                    if !interrupted {
+                        emit(Event::Exited {
+                            code: exit_code.unwrap(),
+                        })?;
+                    }
                     return Ok(());
                 }
                 Err(_) => break,
@@ -976,9 +973,11 @@ fn run_owned() -> Result<()> {
                     source: "terminal".into(),
                 })?;
             }
-            emit(Event::Exited {
-                code: exit_code.unwrap(),
-            })?;
+            if !interrupted {
+                emit(Event::Exited {
+                    code: exit_code.unwrap(),
+                })?;
+            }
             return Ok(());
         }
         // TP4: wait for the next read or control, at most a pass (the observers

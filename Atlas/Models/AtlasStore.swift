@@ -776,10 +776,20 @@ final class AtlasStore: ObservableObject, TickPublishing {
 
     }
 
+    /// Check the system login item before the confirmed removal changes workspaces.
+    func unregisterLoginItemForErase() throws {
+        let login = phoneBridge.openAtLogin
+        login.look()
+        guard login.on else { return }
+        login.set(false)
+        if login.on {
+            throw RuntimeFailure(login.problem ?? "Turn off Noon in System Settings → Login Items and try again.")
+        }
+    }
+
     /// The last step of Remove All Atlas Data (CL6), after the runtime removed
     /// Atlas's folder and lock from each repository: stop the runtime, delete
     /// Atlas's data folder and preferences, and quit without saving anything.
-    /// Returns only if the runtime didn't stop; then nothing was deleted.
     func eraseAllDataAndQuit() async {
         erasing = true
         let client = local.client

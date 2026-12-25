@@ -28,6 +28,30 @@ pub fn forward_hook(progress: &mut Progress) -> Result<Option<Answer>> {
     let Some(moved) = crate::conversation::follow(folder, &args[3], &value, event)? else {
         return Ok(None);
     };
+    if moved.is_none() {
+        // The last move's packet was lost: it goes first, or this event would be
+        // taken for the conversation before.
+        if let Some((source, id)) = crate::conversation::untold(folder) {
+            let packet = HookEvent {
+                session_id: args[3].clone(),
+                event: "SessionStart".into(),
+                tool: source.into(),
+                actor: String::new(),
+                call_id: None,
+                file_id: None,
+                successful: false,
+                background: 0,
+                commands: 0,
+                text: None,
+                conversation: Some(id),
+                place: None,
+                copy: None,
+            };
+            if send_packets(&args[2], [packet]).is_ok_and(|sent| sent > 0) {
+                crate::conversation::told(folder);
+            }
+        }
+    }
     let name = if event == "Notification" {
         value["notification_type"].as_str().unwrap_or("")
     } else {
@@ -233,7 +257,11 @@ pub fn forward_hook(progress: &mut Progress) -> Result<Option<Answer>> {
             })
             .flatten()
     });
-    let _ = send_packets(&args[2], packets);
+    let has_moved = packets[0].conversation.is_some();
+    let sent = send_packets(&args[2], packets);
+    if has_moved && sent.is_ok_and(|sent| sent > 0) {
+        crate::conversation::told(folder);
+    }
     progress.events_sent();
     if agent.is_empty() {
         let _ = send_packets(&args[2], choice_packets(&value, &args[3], event));
@@ -406,12 +434,13 @@ pub(super) fn running_tasks(value: &Value, types: &[&str]) -> u16 {
 pub(super) fn send_packets(
     endpoint: &str,
     packets: impl IntoIterator<Item = HookEvent>,
-) -> Result<()> {
+) -> Result<usize> {
     let socket = UnixDatagram::unbound()?;
     socket.connect(endpoint)?;
     // One budget for the whole batch, not 100 ms per call. A dropped suffix
     // leaves outstanding attention conservative; it cannot affect the PTY.
     let deadline = Instant::now() + Duration::from_millis(100);
+    let mut sent = 0;
     for packet in packets {
         let Some(packet) = datagram(packet) else {
             continue;
@@ -423,10 +452,11 @@ pub(super) fn send_packets(
         if !send_by(deadline, || socket.send(packet.as_bytes()))? {
             break;
         }
+        sent += 1;
     }
     // No stdout and always exit 0 in main: the observer cannot approve, deny,
     // block, or add instructions to a Claude interaction.
-    Ok(())
+    Ok(sent)
 }
 
 /// A packet as sent; without its file when it's too long with it.

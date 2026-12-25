@@ -20,6 +20,8 @@ pub fn valid_id(id: &str) -> bool {
 /// task is in (absent: the one it was launched with, its own id).
 pub const KIND: &str = "conversation";
 const FILE: &str = "conversation";
+/// Beside it while the supervisor hasn't been told of the move: its source.
+const UNTOLD: &str = "conversation.untold";
 
 /// N11: the source of a root SessionStart that can move a task to another
 /// conversation (never `startup`: a nested agent starts that way).
@@ -47,6 +49,17 @@ pub fn set_conversation(folder: &Path, id: &str) -> Result<()> {
     std::fs::write(&temporary, id)?;
     std::fs::rename(&temporary, folder.join(FILE))?;
     Ok(())
+}
+
+/// A move whose packet was lost (a full socket): the conversation the hooks follow and
+/// how it began, for the next hook to tell first.
+pub fn untold(folder: &Path) -> Option<(&'static str, String)> {
+    let source = std::fs::read_to_string(folder.join(UNTOLD)).ok()?;
+    conversation_source(Some(&source)).zip(current_conversation(folder))
+}
+/// The supervisor has it.
+pub fn told(folder: &Path) {
+    let _ = std::fs::remove_file(folder.join(UNTOLD));
 }
 
 /// N11: where the runtime keeps each Claude task's current conversation, so
@@ -104,6 +117,25 @@ pub fn forget(data: &Path, session: &str) {
     }
 }
 
+/// At start: the conversations of tasks that are gone (a supervisor may have saved one
+/// just after its task was deleted), and their unfinished writes. `known`: the tasks.
+pub fn sweep(data: &Path, known: &std::collections::HashSet<String>) {
+    let Ok(entries) = std::fs::read_dir(data.join("conversations")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let task = name
+            .strip_prefix('.')
+            .and_then(|n| n.strip_suffix(".tmp"))
+            .unwrap_or(name);
+        if safe_id(task, 128) && !known.contains(task) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// N11: whether a hook payload belongs to the conversation the task is in
 /// (None: drop it), and whether it moved the task to another one. The hooks
 /// follow the one launched with the task's id until a root `/clear` or
@@ -128,6 +160,8 @@ pub fn follow(
     let root = matches!(value.get("agent_id"), None | Some(Value::Null));
     match source {
         Some(source) if root && valid_id(id) => {
+            // Before the move, so none is ever followed and untold without it.
+            std::fs::write(folder.join(UNTOLD), source)?;
             set_conversation(folder, id)?;
             Ok(Some(Some((source, id.to_owned()))))
         }

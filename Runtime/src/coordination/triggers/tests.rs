@@ -211,6 +211,63 @@ fn a_listing_that_failed_is_tried_again_at_its_pace() {
 }
 
 #[test]
+fn a_listing_that_keeps_failing_is_tried_ever_less_often() {
+    let t = Instant::now();
+    let mut live = started(t);
+    let mut at = t + SETTLE;
+    let mut waits = Vec::new();
+    for _ in 0..8 {
+        let mut now = at;
+        while live.due(now).is_empty() {
+            now += Duration::from_secs(1);
+        }
+        waits.push((now - at).as_secs());
+        // Ten seconds each: Git's time running out.
+        at = now;
+        live.done("s", Finished::Unlisted, now + Duration::from_secs(10), 2);
+    }
+    assert_eq!(waits, [0, 40, 40, 80, 160, 300, 300, 300]);
+    // A commit doesn't wait that long, and one that works ends it.
+    commit(&mut live, at + Duration::from_secs(20));
+    let next = at + Duration::from_secs(40);
+    assert!(live.due(next)[0].relist);
+    live.done("s", Finished::Done, next, 3);
+    assert!(live.due(next + Duration::from_secs(600)).is_empty());
+}
+
+#[test]
+fn only_a_listing_says_how_long_the_next_waits() {
+    let edit = |live: &mut LiveSet, now: Instant| {
+        live.written("s", "YS5qcw==", now, 1);
+        let [delta] = <[Delta; 1]>::try_from(live.due(now + QUIET)).unwrap();
+        assert!(!delta.relist);
+        now + QUIET
+    };
+    // An edit that asks Git nothing, after three listings failed: the wait stays.
+    let t = Instant::now();
+    let mut live = started(t);
+    let mut at = t + SETTLE;
+    for wait in [0, 10, 10] {
+        at += Duration::from_secs(wait);
+        assert!(live.due(at)[0].relist);
+        live.done("s", Finished::Unlisted, at, 2);
+    }
+    let now = edit(&mut live, at + Duration::from_secs(1));
+    live.done("s", Finished::Done, now, 3);
+    assert!(live.due(at + Duration::from_secs(19)).is_empty());
+    assert!(live.due(at + Duration::from_secs(20))[0].relist);
+    // Several new files Git couldn't check, one after another: no longer a wait.
+    let mut live = started(t);
+    live.due(t + SETTLE);
+    live.done("s", Finished::Done, t + SETTLE, 2);
+    for second in 1..6 {
+        let now = edit(&mut live, t + SETTLE + QUIET * second);
+        live.done("s", Finished::Unlisted, now, 3);
+    }
+    assert!(live.due(t + SETTLE + BLIND)[0].relist);
+}
+
+#[test]
 fn a_watcher_that_lost_events_lists_the_task() {
     // SK2a review: edits lost in a watcher's rescan, or while it is
     // unavailable, go unseen by the sampler when the file was already

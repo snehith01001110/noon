@@ -251,7 +251,7 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try require(refused && store.hosts[host.id] != nil, "Remove Host forgot a computer with a running task")
         try Data().write(to: root.appendingPathComponent(remoteID + "-stopped"))
         try await store.hosts[host.id]?.refresh()
-        try await store.hostServices.remove(host.id)
+        try await store.hostServices.remove(host.id, removeFiles: false)
         try require(store.hosts[host.id] == nil && store.liveSessions.count == 1, "Removing an empty host lost another computer's tasks")
         await store.shutdown()
         try await hostLifecycleChecks(root: root.appendingPathComponent("lifecycle"), defaults: defaults)
@@ -326,8 +326,12 @@ private actor HostPersistenceGate {
     try require(Set(saved.map(\.id)) == [a.id,b.id] && Set(store.hostRecords.keys) == [a.id,b.id], "Concurrent connects lost a saved computer")
     // Removal reserves its intent before the save; another host's add is retained,
     // and the removed host cannot reconnect behind that removal.
+    var filesRemovalRefused = false
+    do { try await services.remove(a.id) } catch { filesRemovalRefused = true }
+    try require(filesRemovalRefused && store.hostRecords[a.id] != nil,
+                "Default Remove Host forgot an unreachable computer")
     await gate.holdNext()
-    let removeA = Task { try await services.remove(a.id) }
+    let removeA = Task { try await services.remove(a.id, removeFiles: false) }
     try await lifecycleWait { await gate.blocked }
     let addC = Task { try await services.connect(c) }
     var refused = false

@@ -45,12 +45,17 @@ pub const BLIND_COST_TIMES: u32 = 4;
 /// SK2a review: a listing at a task's pace waits at most this long.
 pub const MAX_PACE: Duration = Duration::from_secs(60);
 
+/// A listing that failed twice in a row waits twice as long each time, at most this: a cause that
+/// stays (Git timing out for ten seconds each time) doesn't hold the other tasks up.
+pub const MAX_RETRY: Duration = Duration::from_secs(300);
+
 /// How the indexer ended a session's delta.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Finished {
     /// Applied.
     Done,
-    /// Applied, but the worktree couldn't be listed: listed again at its pace.
+    /// Applied, but the worktree couldn't be listed, or Git didn't say which of its new
+    /// files are ignored: listed again at its pace.
     Unlisted,
     /// Lost (the child ended, or never started): listed again.
     Lost,
@@ -95,6 +100,8 @@ struct Live {
     /// SK2a review: a listing is wanted at its pace (a commit, a listing that
     /// failed).
     wanted: bool,
+    /// How many listings in a row ended `Unlisted`.
+    failures: u32,
     /// When it was last listed whole.
     listed: Option<Instant>,
     /// SK2a: when its relist in flight was ordered, and how long the last
@@ -207,6 +214,7 @@ impl LiveSet {
                 blind: false,
                 watch_blind: false,
                 wanted: false,
+                failures: 0,
                 listed: None,
                 relist_sent: None,
                 relist_cost: Duration::ZERO,
@@ -244,6 +252,7 @@ impl LiveSet {
                 blind: false,
                 watch_blind: false,
                 wanted: false,
+                failures: 0,
                 listed: None,
                 relist_sent: None,
                 relist_cost: Duration::ZERO,
@@ -321,6 +330,7 @@ impl LiveSet {
             Meaning::Relist => live.relist = true,
             Meaning::Paced => {
                 live.wanted = true;
+                live.failures = 0;
                 return;
             }
             Meaning::Nothing => return,
@@ -389,6 +399,10 @@ impl LiveSet {
         for live in self.sessions.values_mut() {
             let unseen = live.running && (live.blind || live.watch_blind);
             let pace = BLIND.max(live.relist_cost * BLIND_COST_TIMES).min(MAX_PACE);
+            let pace = match live.failures {
+                0..=2 => pace,
+                again => (pace * (1 << (again - 2).min(5))).min(MAX_RETRY),
+            };
             if (unseen || live.wanted)
                 && !live.in_flight
                 && !live.relist
@@ -472,11 +486,19 @@ impl LiveSet {
             return;
         };
         live.in_flight = false;
-        if let Some(sent) = live.relist_sent.take() {
+        let sent = live.relist_sent.take();
+        if let Some(sent) = sent {
             live.relist_cost = now.saturating_duration_since(sent);
         }
-        if finished == Finished::Unlisted {
-            live.wanted = true;
+        // Only a listing moves the count: a delta of named paths that asked Git nothing
+        // says nothing of it, and several that failed at once are one failure.
+        match finished {
+            Finished::Unlisted => {
+                live.wanted = true;
+                live.failures = live.failures.saturating_add(u32::from(sent.is_some()));
+            }
+            Finished::Done if sent.is_some() => live.failures = 0,
+            Finished::Done | Finished::Lost => {}
         }
         if finished == Finished::Lost {
             live.relist = true;

@@ -477,6 +477,7 @@ impl Child {
                                   "listing_failed": applied.listing_failed,
                                   "unread": applied.unread,
                                   "unread_reason": applied.unread_reason,
+                                  "unchecked": applied.unchecked,
                                   "coordination": coordination,
                                   "edge_notes": applied.edge_notes.iter()
                                       .map(|n| json!({"code": n.code, "message": n.message}))

@@ -10,7 +10,6 @@ texts are printed once, with every component that uses them.
 | aes | 0.9.4 | MIT OR Apache-2.0 |
 | aes-gcm | 0.11.1 | Apache-2.0 OR MIT |
 | aho-corasick | 1.1.5 | Unlicense OR MIT |
-| anyhow | 1.0.104 | MIT OR Apache-2.0 |
 | anyhow | 1.0.105 | MIT OR Apache-2.0 |
 | arc-swap | 1.9.5 | MIT OR Apache-2.0 |
 | arraydeque | 0.5.1 | MIT/Apache-2.0 |
@@ -29,7 +28,7 @@ texts are printed once, with every component that uses them.
 | bytes | 1.12.2 | MIT |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 |
-| chrono | 0.4.45 | MIT OR Apache-2.0 |
+| chrono | 0.4.46 | MIT OR Apache-2.0 |
 | cipher | 0.5.2 | MIT OR Apache-2.0 |
 | cmov | 0.5.4 | Apache-2.0 OR MIT |
 | cobs | 0.3.0 | MIT OR Apache-2.0 |
@@ -70,12 +69,11 @@ texts are printed once, with every component that uses them.
 | dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | ed25519 | 3.0.0 | Apache-2.0 OR MIT |
 | ed25519-dalek | 3.0.0 | BSD-3-Clause |
-| either | 1.18.0 | MIT OR Apache-2.0 |
+| either | 1.19.0 | MIT OR Apache-2.0 |
 | elkjs (Eclipse Layout Kernel) | 0.12.0 | EPL-2.0 |
 | enum-assoc | 1.5.0 | MIT OR Apache-2.0 |
-| equivalent | 1.0.2 | Apache-2.0 OR MIT |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
-| errno | 0.3.14 | MIT OR Apache-2.0 |
+| errno | 0.3.15 | MIT OR Apache-2.0 |
 | fallible-iterator | 0.3.0 | MIT/Apache-2.0 |
 | fallible-streaming-iterator | 0.1.9 | MIT/Apache-2.0 |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
@@ -100,13 +98,11 @@ texts are printed once, with every component that uses them.
 | futures-util | 0.3.34 | MIT OR Apache-2.0 |
 | generic-array | 0.14.7 | MIT |
 | getrandom | 0.2.17 | MIT OR Apache-2.0 |
-| getrandom | 0.4.3 | MIT OR Apache-2.0 |
 | getrandom | 0.4.4 | MIT OR Apache-2.0 |
 | ghash | 0.6.0 | Apache-2.0 OR MIT |
 | h2 | 0.4.21 | MIT |
-| hashbrown | 0.17.1 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
-| hashlink | 0.12.2 | MIT OR Apache-2.0 |
+| hashlink | 0.12.3 | MIT OR Apache-2.0 |
 | heck | 0.5.0 | MIT OR Apache-2.0 |
 | http | 1.6.0 | MIT OR Apache-2.0 |
 | http-body | 1.1.0 | MIT |
@@ -142,18 +138,15 @@ texts are printed once, with every component that uses them.
 | iroh-metrics-derive | 1.0.1 | MIT OR Apache-2.0 |
 | iroh-relay | 1.7.0 | MIT OR Apache-2.0 |
 | iso-code | 0.2.0 | MIT OR Apache-2.0 |
-| itoa | 1.0.18 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | jwalk | 0.8.1 | MIT |
 | keccak | 0.2.4 | Apache-2.0 OR MIT |
 | kem | 0.3.0 | Apache-2.0 OR MIT |
-| libc | 0.2.189 | MIT OR Apache-2.0 |
 | libc | 0.2.191 | MIT OR Apache-2.0 |
 | libmimalloc-sys | 0.1.49 | MIT |
-| libsqlite3-sys | 0.38.2 | MIT |
+| libsqlite3-sys | 0.41.0 | MIT |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | litemap | 0.8.3 | Unicode-3.0 |
-| log | 0.4.34 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
 | lru | 0.18.5 | MIT |
 | lru | 0.19.2 | MIT |
@@ -164,7 +157,7 @@ texts are printed once, with every component that uses them.
 | memchr | 2.8.3 | Unlicense OR MIT |
 | memchr | 2.8.4 | Unlicense OR MIT |
 | mimalloc | 0.1.52 | MIT |
-| mio | 1.2.3 | MIT |
+| mio | 1.2.5 | MIT |
 | mio | 1.2.6 | MIT |
 | ml-kem | 0.3.8 | Apache-2.0 OR MIT |
 | module-lattice | 0.2.7 | Apache-2.0 OR MIT |
@@ -181,7 +174,7 @@ texts are printed once, with every component that uses them.
 | noq-proto | 1.7.0 | MIT OR Apache-2.0 |
 | noq-udp | 1.7.0 | MIT OR Apache-2.0 |
 | notify | 8.2.0 | CC0-1.0 |
-| notify-types | 2.1.0 | MIT OR Apache-2.0 |
+| notify-types | 2.3.1 | MIT OR Apache-2.0 |
 | num-conv | 0.2.2 | MIT OR Apache-2.0 |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
 | num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
@@ -223,39 +216,36 @@ texts are printed once, with every component that uses them.
 | rand_pcg | 0.10.3 | MIT OR Apache-2.0 |
 | rayon | 1.12.0 | MIT OR Apache-2.0 |
 | rayon-core | 1.13.0 | MIT OR Apache-2.0 |
-| reflink-copy | 0.1.30 | MIT/Apache-2.0 |
+| reflink-copy | 0.1.34 | MIT/Apache-2.0 |
 | regex | 1.13.1 | MIT OR Apache-2.0 |
-| regex-automata | 0.4.18 | MIT OR Apache-2.0 |
-| regex-syntax | 0.8.11 | MIT OR Apache-2.0 |
+| regex-automata | 0.4.19 | MIT OR Apache-2.0 |
+| regex-syntax | 0.8.12 | MIT OR Apache-2.0 |
 | reqwest | 0.13.5 | MIT OR Apache-2.0 |
 | ring | 0.17.14 | Apache-2.0 AND ISC |
-| rusqlite | 0.40.2 | MIT |
+| rusqlite | 0.44.0 | MIT |
 | Rust standard library | 1.94.1 | Apache-2.0 OR MIT, with the notices in its text |
 | rustc-hash | 2.1.5 | Apache-2.0 OR MIT |
-| rustix | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustls | 0.23.49 | Apache-2.0 OR ISC OR MIT |
 | rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 |
 | rustls-platform-verifier | 0.7.1 | MIT OR Apache-2.0 |
 | rustls-webpki | 0.103.17 | ISC |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |
+| ruzstd | 0.9.1 | MIT |
 | ryu | 1.0.23 | Apache-2.0 OR BSL-1.0 |
 | same-file | 1.0.6 | Unlicense/MIT |
 | security-framework | 3.7.0 | MIT OR Apache-2.0 |
 | security-framework-sys | 2.17.0 | MIT OR Apache-2.0 |
 | seize | 0.5.1 | MIT |
 | semver | 1.0.28 | MIT OR Apache-2.0 |
-| serde | 1.0.229 | MIT OR Apache-2.0 |
 | serde | 1.0.230 | MIT OR Apache-2.0 |
 | serde_bytes | 0.11.19 | MIT OR Apache-2.0 |
-| serde_core | 1.0.229 | MIT OR Apache-2.0 |
 | serde_core | 1.0.230 | MIT OR Apache-2.0 |
-| serde_derive | 1.0.229 | MIT OR Apache-2.0 |
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 |
-| serde_json | 1.0.151 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | serde_spanned | 0.6.9 | MIT OR Apache-2.0 |
 | serdect | 0.4.3 | Apache-2.0 OR MIT |
-| serial2 | 0.2.38 | BSD-2-Clause OR Apache-2.0 |
+| serial2 | 0.2.40 | BSD-2-Clause OR Apache-2.0 |
 | sha1_smol | 1.0.1 | BSD-3-Clause |
 | sha2 | 0.10.9 | MIT OR Apache-2.0 |
 | sha2 | 0.11.3 | MIT OR Apache-2.0 |
@@ -267,7 +257,6 @@ texts are printed once, with every component that uses them.
 | simple-dns | 0.13.1 | MIT |
 | slab | 0.4.12 | MIT |
 | slotmap | 1.1.1 | Zlib |
-| smallvec | 1.16.2 | MIT OR Apache-2.0 |
 | smallvec | 1.16.6 | MIT OR Apache-2.0 |
 | socket2 | 0.6.7 | MIT OR Apache-2.0 |
 | Sparkle | 2.9.6 | MIT (with the notices in its license file) |
@@ -283,7 +272,6 @@ texts are printed once, with every component that uses them.
 | SwiftTerm | vendored (see Terminal/vendor/SwiftTerm/provenance) | MIT |
 | syn | 2.0.119 | MIT OR Apache-2.0 |
 | syn | 3.0.10 | MIT OR Apache-2.0 |
-| syn | 3.0.6 | MIT OR Apache-2.0 |
 | sync_wrapper | 1.0.3 | Apache-2.0 |
 | synstructure | 0.14.0 | MIT |
 | sysinfo | 0.37.2 | MIT |
@@ -327,7 +315,7 @@ texts are printed once, with every component that uses them.
 | tree-sitter-javascript | 0.25.0 | MIT |
 | tree-sitter-json | 0.24.8 | MIT |
 | tree-sitter-kotlin-ng | 1.1.0 | MIT |
-| tree-sitter-language | 0.1.8 | MIT |
+| tree-sitter-language | 0.1.9 | MIT |
 | tree-sitter-md | 0.5.4 | MIT |
 | tree-sitter-python | 0.25.0 | MIT |
 | tree-sitter-rust | 0.24.2 | MIT |
@@ -336,7 +324,6 @@ texts are printed once, with every component that uses them.
 | tree-sitter-yaml | 0.7.2 | MIT |
 | try-lock | 0.2.5 | MIT |
 | typenum | 1.20.1 | MIT OR Apache-2.0 |
-| unicode-ident | 1.0.26 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 |
 | unicode-xid | 0.2.6 | MIT OR Apache-2.0 |
@@ -345,8 +332,8 @@ texts are printed once, with every component that uses them.
 | url | 2.5.9 | MIT OR Apache-2.0 |
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT |
 | utf_types | 1.0.0 | Apache-2.0 OR MIT |
-| uuid | 1.26.1 | Apache-2.0 OR MIT |
-| walkdir | 2.5.0 | Unlicense/MIT |
+| uuid | 1.29.3 | Apache-2.0 OR MIT |
+| walkdir | 2.5.1 | Unlicense/MIT |
 | want | 0.3.2 | MIT |
 | webpki-roots | 1.0.12 | CDLA-Permissive-2.0 |
 | winnow | 0.7.15 | MIT |
@@ -357,7 +344,7 @@ texts are printed once, with every component that uses them.
 | yaml-rust2 | 0.13.0 | MIT OR Apache-2.0 |
 | yoke | 0.8.4 | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Unicode-3.0 |
-| zerocopy | 0.8.59 | BSD-2-Clause OR Apache-2.0 OR MIT |
+| zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
 | zerofrom | 0.1.8 | Unicode-3.0 |
 | zerofrom-derive | 0.1.8 | Unicode-3.0 |
 | zeroize | 1.9.2 | Apache-2.0 OR MIT |
@@ -923,7 +910,7 @@ SOFTWARE.
 
 ### COPYING
 
-Used by: aho-corasick 1.1.5, memchr 2.8.3, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.0.
+Used by: aho-corasick 1.1.5, memchr 2.8.3, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.1.
 
 ```text
 This project is dual-licensed under the Unlicense and MIT licenses.
@@ -3780,7 +3767,7 @@ SOFTWARE.
 
 ### LICENSE
 
-Used by: libsqlite3-sys 0.38.2, rusqlite 0.40.2.
+Used by: libsqlite3-sys 0.41.0, rusqlite 0.44.0.
 
 ```text
 Copyright (c) 2014 The rusqlite developers
@@ -3890,7 +3877,7 @@ SOFTWARE.
 
 ### LICENSE
 
-Used by: mio 1.2.3, mio 1.2.6.
+Used by: mio 1.2.5, mio 1.2.6.
 
 ```text
 Copyright (c) 2014 Carl Lerche and other MIO contributors
@@ -4032,6 +4019,34 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
+```
+
+### LICENSE
+
+Used by: ruzstd 0.9.1.
+
+```text
+MIT License
+
+Copyright (c) 2019 Moritz Borcherding
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ### LICENSE
@@ -4732,7 +4747,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE
 
-Used by: tree-sitter 0.26.3, tree-sitter-css 0.25.0, tree-sitter-language 0.1.8.
+Used by: tree-sitter 0.26.3, tree-sitter-css 0.25.0, tree-sitter-language 0.1.9.
 
 ```text
 The MIT License (MIT)
@@ -5728,7 +5743,7 @@ limitations under the License.
 
 ### LICENSE-APACHE
 
-Used by: anyhow 1.0.104, anyhow 1.0.105, constant_time_eq 0.6.2, itoa 1.0.18, itoa 1.0.19, libc 0.2.189, libc 0.2.191, num_enum 0.7.6, num_enum_derive 0.7.6, proc-macro2 1.0.107, quote 1.0.47, reflink-copy 0.1.30, rustc-hash 2.1.5, rustversion 1.0.23, ryu 1.0.23, semver 1.0.28, serde 1.0.229, serde 1.0.230, serde_bytes 0.11.19, serde_core 1.0.229, serde_core 1.0.230, serde_derive 1.0.229, serde_derive 1.0.230, serde_json 1.0.151, serde_json 1.0.157, syn 2.0.119, syn 3.0.10, syn 3.0.6, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26, unicode-ident 1.0.27.
+Used by: anyhow 1.0.105, constant_time_eq 0.6.2, itoa 1.0.19, libc 0.2.191, num_enum 0.7.6, num_enum_derive 0.7.6, proc-macro2 1.0.107, quote 1.0.47, reflink-copy 0.1.34, rustc-hash 2.1.5, rustversion 1.0.23, ryu 1.0.23, semver 1.0.28, serde 1.0.230, serde_bytes 0.11.19, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, syn 2.0.119, syn 3.0.10, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27.
 
 ```text
 Apache License
@@ -5911,7 +5926,7 @@ END OF TERMS AND CONDITIONS
 
 ### LICENSE-APACHE
 
-Used by: arc-swap 1.9.5, arrayvec 0.7.9, atomic-waker 1.1.2, base64 0.22.1, base64 0.23.1, bitflags 2.13.2, cfg-if 1.0.5, core-foundation 0.10.1, core-foundation-sys 0.8.7, crossbeam-channel 0.5.17, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21, crossbeam-queue 0.3.14, crossbeam-utils 0.8.23, cty 0.2.2, displaydoc 0.2.7, either 1.18.0, equivalent 1.0.2, equivalent 1.0.3, errno 0.3.14, fastrand 2.5.0, fixedbitset 0.5.9, fnv 1.0.7, form_urlencoded 1.2.3, futures-lite 2.7.0, hashbrown 0.17.1, hashbrown 0.17.2, heck 0.5.0, httparse 1.10.1, hyper-rustls 0.27.11, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, indexmap 2.15.0, linux-raw-sys 0.12.1, log 0.4.34, log 0.4.35, num-traits 0.2.19, once_cell 1.21.4, parking 2.2.1, percent-encoding 2.3.2, postcard 1.2.0, postcard-derive 0.2.3, rayon 1.12.0, rayon-core 1.13.0, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11, ring 0.17.14, rustix 1.1.5, rustls 0.23.49, security-framework 3.7.0, security-framework-sys 2.17.0, smallvec 1.16.2, smallvec 1.16.6, socket2 0.6.7, stable_deref_trait 1.2.1, system-configuration 0.8.0, system-configuration-sys 0.6.0, tempfile 3.27.0, unicode-segmentation 1.14.0, unicode-xid 0.2.6, url 2.5.9, uuid 1.26.1.
+Used by: arc-swap 1.9.5, arrayvec 0.7.9, atomic-waker 1.1.2, base64 0.22.1, base64 0.23.1, bitflags 2.13.2, cfg-if 1.0.5, core-foundation 0.10.1, core-foundation-sys 0.8.7, crossbeam-channel 0.5.17, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21, crossbeam-queue 0.3.14, crossbeam-utils 0.8.23, cty 0.2.2, displaydoc 0.2.7, either 1.19.0, equivalent 1.0.3, errno 0.3.15, fastrand 2.5.0, fixedbitset 0.5.9, fnv 1.0.7, form_urlencoded 1.2.3, futures-lite 2.7.0, hashbrown 0.17.2, heck 0.5.0, httparse 1.10.1, hyper-rustls 0.27.11, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, indexmap 2.15.0, linux-raw-sys 0.12.1, log 0.4.35, num-traits 0.2.19, once_cell 1.21.4, parking 2.2.1, percent-encoding 2.3.2, postcard 1.2.0, postcard-derive 0.2.3, rayon 1.12.0, rayon-core 1.13.0, regex 1.13.1, regex-automata 0.4.19, regex-syntax 0.8.12, ring 0.17.14, rustix 1.1.6, rustls 0.23.49, security-framework 3.7.0, security-framework-sys 2.17.0, smallvec 1.16.6, socket2 0.6.7, stable_deref_trait 1.2.1, system-configuration 0.8.0, system-configuration-sys 0.6.0, tempfile 3.27.0, unicode-segmentation 1.14.0, unicode-xid 0.2.6, url 2.5.9, uuid 1.29.3.
 
 ```text
 Apache License
@@ -6951,7 +6966,7 @@ Apache License
 
 ### LICENSE-APACHE
 
-Used by: diatomic-waker 0.2.3, downcast-rs 1.2.1, hashlink 0.12.2.
+Used by: diatomic-waker 0.2.3, downcast-rs 1.2.1, hashlink 0.12.3.
 
 ```text
 Apache License
@@ -7773,7 +7788,7 @@ limitations under the License.
 
 ### LICENSE-APACHE
 
-Used by: getrandom 0.2.17, getrandom 0.4.3, getrandom 0.4.4, rand_chacha 0.3.1.
+Used by: getrandom 0.2.17, getrandom 0.4.4, rand_chacha 0.3.1.
 
 ```text
 Apache License
@@ -9937,7 +9952,7 @@ Apache License
 
 ### LICENSE-APACHE
 
-Used by: notify-types 2.1.0.
+Used by: notify-types 2.3.1.
 
 ```text
 Apache License
@@ -11745,7 +11760,7 @@ limitations under the License.
 
 ### LICENSE-APACHE
 
-Used by: serial2 0.2.38.
+Used by: serial2 0.2.40.
 
 ```text
 Copyright 2021, Maarten de Vries <maarten@de-vri.es>
@@ -12597,7 +12612,7 @@ limitations under the License.
 
 ### LICENSE-APACHE
 
-Used by: zerocopy 0.8.59.
+Used by: zerocopy 0.8.66.
 
 ```text
 Apache License
@@ -12805,7 +12820,7 @@ Apache License
 
 ### LICENSE-Apache-2.0_WITH_LLVM-exception
 
-Used by: linux-raw-sys 0.12.1, rustix 1.1.5.
+Used by: linux-raw-sys 0.12.1, rustix 1.1.6.
 
 ```text
 Apache License
@@ -13372,7 +13387,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### LICENSE-BSD
 
-Used by: serial2 0.2.38.
+Used by: serial2 0.2.40.
 
 ```text
 BSD 2-Clause License
@@ -13403,7 +13418,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### LICENSE-BSD
 
-Used by: zerocopy 0.8.59.
+Used by: zerocopy 0.8.66.
 
 ```text
 Copyright 2019 The Fuchsia Authors.
@@ -13679,7 +13694,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: aho-corasick 1.1.5, memchr 2.8.3, memchr 2.8.4, walkdir 2.5.0.
+Used by: aho-corasick 1.1.5, memchr 2.8.3, memchr 2.8.4, walkdir 2.5.1.
 
 ```text
 The MIT License (MIT)
@@ -13707,7 +13722,7 @@ THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: anyhow 1.0.104, anyhow 1.0.105, atomic-waker 1.1.2, displaydoc 0.2.7, fastrand 2.5.0, futures-lite 2.7.0, itoa 1.0.18, itoa 1.0.19, linux-raw-sys 0.12.1, num_enum 0.7.6, num_enum_derive 0.7.6, once_cell 1.21.4, parking 2.2.1, pin-project 1.2.0, pin-project-internal 1.2.0, pin-project-lite 0.2.19, portable-atomic 1.15.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, reflink-copy 0.1.30, rustc-hash 2.1.5, rustix 1.1.5, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde 1.0.230, serde_bytes 0.11.19, serde_core 1.0.229, serde_core 1.0.230, serde_derive 1.0.229, serde_derive 1.0.230, serde_json 1.0.151, serde_json 1.0.157, syn 2.0.119, syn 3.0.10, syn 3.0.6, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26, unicode-ident 1.0.27, zmij 1.0.23.
+Used by: anyhow 1.0.105, atomic-waker 1.1.2, displaydoc 0.2.7, fastrand 2.5.0, futures-lite 2.7.0, itoa 1.0.19, linux-raw-sys 0.12.1, num_enum 0.7.6, num_enum_derive 0.7.6, once_cell 1.21.4, parking 2.2.1, pin-project 1.2.0, pin-project-internal 1.2.0, pin-project-lite 0.2.19, portable-atomic 1.15.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, reflink-copy 0.1.34, rustc-hash 2.1.5, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.230, serde_bytes 0.11.19, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, syn 2.0.119, syn 3.0.10, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, zmij 1.0.23.
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -13923,7 +13938,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: bitflags 2.13.2, log 0.4.34, log 0.4.35, num-traits 0.2.19, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11.
+Used by: bitflags 2.13.2, log 0.4.35, num-traits 0.2.19, regex 1.13.1, regex-automata 0.4.19, regex-syntax 0.8.12.
 
 ```text
 Copyright (c) 2014 The Rust Project Developers
@@ -14647,7 +14662,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: either 1.18.0.
+Used by: either 1.19.0.
 
 ```text
 Copyright (c) 2015
@@ -14679,7 +14694,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: equivalent 1.0.2, equivalent 1.0.3.
+Used by: equivalent 1.0.3.
 
 ```text
 Copyright (c) 2016--2023
@@ -14711,7 +14726,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: errno 0.3.14.
+Used by: errno 0.3.15.
 
 ```text
 Copyright (c) 2014 Chris Wong
@@ -14985,7 +15000,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: getrandom 0.4.3, getrandom 0.4.4.
+Used by: getrandom 0.4.4.
 
 ```text
 Copyright (c) 2018-2026 The rust-random Project Developers
@@ -15018,7 +15033,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: hashbrown 0.17.1, hashbrown 0.17.2.
+Used by: hashbrown 0.17.2.
 
 ```text
 Copyright (c) 2016 Amanieu d'Antras
@@ -15050,7 +15065,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: hashlink 0.12.2.
+Used by: hashlink 0.12.3.
 
 ```text
 This work is derived in part from the `linked-hash-map` crate, Copyright (c)
@@ -15524,7 +15539,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: libc 0.2.189, libc 0.2.191.
+Used by: libc 0.2.191.
 
 ```text
 Copyright (c) The Rust Project Developers
@@ -15703,7 +15718,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### LICENSE-MIT
 
-Used by: notify-types 2.1.0.
+Used by: notify-types 2.3.1.
 
 ```text
 Copyright (c) 2023 Notify Contributors
@@ -16407,7 +16422,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: smallvec 1.16.2, smallvec 1.16.6.
+Used by: smallvec 1.16.6.
 
 ```text
 Copyright (c) 2018 The Servo Project Developers
@@ -16743,7 +16758,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: uuid 1.26.1.
+Used by: uuid 1.29.3.
 
 ```text
 Copyright (c) 2014 The Rust Project Developers
@@ -16801,7 +16816,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: zerocopy 0.8.59.
+Used by: zerocopy 0.8.66.
 
 ```text
 Copyright 2023 The Fuchsia Authors
@@ -17584,7 +17599,7 @@ copied, modified, or distributed except according to those terms.
 
 ### LICENSE-UNICODE
 
-Used by: regex-syntax 0.8.11.
+Used by: regex-syntax 0.8.12.
 
 ```text
 UNICODE, INC. LICENSE AGREEMENT - DATA FILES AND SOFTWARE
@@ -17648,7 +17663,7 @@ written authorization of the copyright holder.
 
 ### LICENSE-UNICODE
 
-Used by: unicode-ident 1.0.26, unicode-ident 1.0.27.
+Used by: unicode-ident 1.0.27.
 
 ```text
 UNICODE LICENSE V3
@@ -18062,7 +18077,7 @@ SOFTWARE.
 
 ### LICENSE.txt
 
-Used by: chrono 0.4.45.
+Used by: chrono 0.4.46.
 
 ```text
 Rust-chrono is dual-licensed under The MIT License [1] and
@@ -18977,7 +18992,7 @@ lay out the systems map.
 
 ### UNLICENSE
 
-Used by: aho-corasick 1.1.5, memchr 2.8.3, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.0.
+Used by: aho-corasick 1.1.5, memchr 2.8.3, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.1.
 
 ```text
 This is free and unencumbered software released into the public domain.

@@ -61,7 +61,7 @@ pub fn supported(program: &Path) -> bool {
 }
 
 /// Use the same login environment as the capability probe and the agent.
-fn home() -> Option<PathBuf> {
+pub(crate) fn home() -> Option<PathBuf> {
     crate::login_env::variable_now("CODEX_HOME")
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
