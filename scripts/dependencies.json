@@ -161,7 +161,12 @@
     "elkjs": {
       "reason": "Lay out map systems before rendering.",
       "license": "EPL-2.0",
-      "source": "https://github.com/kieler/elkjs"
+      "source": "https://github.com/kieler/elkjs",
+      "source_version": "0.12.0",
+      "source_revisions": {
+        "kieler/elkjs": "ff5771d7165445c42c408bb8a090c8035272218c",
+        "eclipse-elk/elk": "323312916048544e4e594eab3303cdb0d01e2929"
+      }
     }
   },
   "tools": {

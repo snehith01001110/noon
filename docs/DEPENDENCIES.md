@@ -25,7 +25,9 @@ and `expires` (a UTC date). The scope of an exception is one package version.
 ## Changing dependencies
 
 Record a new direct dependency's reason and use in the inventory. Check its
-transitive packages and licenses on the targets that ship it. Keep platform
+transitive packages and licenses on the targets that ship it. If roughly
+200 lines of our own will do, implement it here. Use maintained dependencies
+for encryption, storage, and language parsing. Keep platform
 watching, TOML parsing, the allocator, and YAML decoding behind their
 respective modules. The inventory guard checks those import boundaries.
 Tree-sitter and its grammars use exact versions to hold parser output
@@ -42,5 +44,7 @@ A successful signed Mac build preserves `dependency-sources.tar.gz` in its
 `build/RC<N>/` folder. It identifies the candidate commit and contains the
 three Cargo locks and vendored crate sources, the pinned Sparkle source
 checkout, the vendored SwiftTerm and ELK files, the integrity-checked elkjs
-npm package, and the shipped notices. A source capture failure blocks the
+npm package, the pinned elkjs and Eclipse ELK source trees, and the shipped
+notices. When updating elkjs, record the source revisions for both projects
+with the shipped version in the inventory. A source capture failure blocks the
 candidate and leaves the diagnostic in `dependency-sources.log`.

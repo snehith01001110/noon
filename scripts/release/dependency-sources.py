@@ -42,6 +42,20 @@ def cargo_sources(source, folder):
         shutil.copyfile(source / lock_folder / 'Cargo.lock', target)
 
 
+def archive_revision(repository, revision, output):
+    if not re.fullmatch(r'[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+', repository):
+        raise ValueError(f'Invalid dependency source repository {repository!r}')
+    if not re.fullmatch(r'[0-9a-f]{40}', revision):
+        raise ValueError(f'Invalid dependency source commit for {repository}')
+    with TemporaryDirectory(prefix='.source-git-', dir=output.parent) as checkout:
+        subprocess.run(['git', 'init', '-q', '--bare', checkout], check=True)
+        subprocess.run(['git', '-C', checkout, 'fetch', '-q', '--depth=1',
+                        f'https://github.com/{repository}.git', revision], check=True)
+        if git_text(checkout, 'rev-parse', 'FETCH_HEAD') != revision:
+            raise ValueError(f'{repository} did not resolve to its reviewed commit')
+        git_archive(checkout, revision, output)
+
+
 def elk_sources(source, folder):
     notice = (source / ELK_NOTICE).read_text()
     version = re.search(r'\*\*elkjs (\d+\.\d+\.\d+)\*\*', notice)
@@ -54,6 +68,13 @@ def elk_sources(source, folder):
     if hashlib.sha512(bundle).digest() != base64.b64decode(expected[1], validate=True):
         raise ValueError('ELK npm package did not match its recorded integrity digest')
     (folder / filename).write_bytes(bundle)
+    external = json.loads((source / 'scripts/dependencies.json').read_text())['external']['elkjs']
+    if external['source_version'] != version[1]:
+        raise ValueError('The ELK source pins do not match the bundled version')
+    for repository in ('kieler/elkjs', 'eclipse-elk/elk'):
+        revision = external['source_revisions'][repository]
+        archive = folder / f'{repository.split("/")[1]}-{revision}.tar.gz'
+        archive_revision(repository, revision, archive)
 
 
 def preserve(source, sparkle, output):
@@ -75,7 +96,8 @@ def preserve(source, sparkle, output):
         git_archive(sparkle, revision, folder / 'Sparkle.tar.gz')
         elk_sources(source, folder)
         shutil.copyfile(swift_lock, folder / 'locks/Package.resolved')
-        shutil.copyfile(source / 'THIRD_PARTY_NOTICES.md', folder / 'THIRD_PARTY_NOTICES.md')
+        for report in ('THIRD_PARTY_NOTICES.md', 'scripts/dependencies.json'):
+            shutil.copyfile(source / report, folder / Path(report).name)
         (folder / 'candidate-commit.txt').write_text(head + '\n')
         archive = staging / 'dependency-sources.tar.gz'
         with tarfile.open(archive, 'w:gz') as packaged:
