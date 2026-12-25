@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check the reviewed dependency inventory against the locked offline graphs."""
+import argparse
 import json
 import os
 import re
@@ -152,14 +153,21 @@ def check():
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--release-tools', action='store_true', help='Check the signed Mac build tool versions')
+    options = parser.parse_args()
     try:
-        errors = list(check())
+        if options.release_tools:
+            errors = list(tool_problems(json.loads(INVENTORY.read_text())['tools'], ROOT))
+        else:
+            errors = list(check())
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         errors = [str(error)]
     for error in errors:
         print(error, file=sys.stderr)
     if not errors:
-        print('Dependency inventory matches the locked graphs')
+        print('Release tools match the recorded versions' if options.release_tools
+              else 'Dependency inventory matches the locked graphs')
     return bool(errors)
 
 
