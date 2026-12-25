@@ -164,6 +164,8 @@ public actor HostConnection {
                 client = connected; connectedBefore = true; attempt = 0
                 let hello = try await connected.request("hello", timeout: 60)
                 try verify(epoch)
+                await connectTerminalLane(connected, hello: hello)
+                try verify(epoch)
                 if case .array(let values) = hello["capabilities"] {
                     helperHasTerminals = values.contains(.string("terminals_v1"))
                 } else { helperHasTerminals = false }
@@ -202,6 +204,14 @@ public actor HostConnection {
                 catch { return }
             }
         }
+    }
+    private func connectTerminalLane(_ connected: RuntimeClient, hello: JSONValue) async {
+        guard let socket = activeSocket else { return }
+        let binary = "\"$HOME\"/" + ShellQuote.quote(".noon/runtime/\(bundle.build)/atlas-runtime")  // user-text: internal
+        let args = arguments.channel("exec \(binary) attach --data-dir \"$HOME/.noon/data\" --no-start --lane terminal", socket: socket, reuseOnly: true)
+        let transport = RuntimeTransport.process(executable: configuration.executable, arguments: args,
+            environment: configuration.environment, dataDirectory: dataDirectory, logName: host.logName + ".terminal")
+        _ = try? await connected.connectTerminalLane(hello: hello, transport: transport)
     }
 
     public func previewHelperUpdate() async throws -> HostHelperUpdatePlan {

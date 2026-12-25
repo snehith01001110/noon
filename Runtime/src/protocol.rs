@@ -40,6 +40,8 @@ pub struct Response {
     pub result: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<RpcError>,
+    #[serde(skip)]
+    pub peer: Option<crate::listen::Peer>,
 }
 #[derive(Debug, Serialize)]
 pub struct RpcError {
@@ -81,7 +83,12 @@ impl Response {
             version: VERSION,
             result,
             error,
+            peer: None,
         }
+    }
+    pub fn to(mut self, peer: Option<crate::listen::Peer>) -> Self {
+        self.peer = peer;
+        self
     }
 }
 // A frame is bounded before allocation; oversized input terminates this connection.

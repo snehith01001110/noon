@@ -23,6 +23,11 @@ public final class RuntimeClient: @unchecked Sendable {
     private let beforeOutputDelivery: (@Sendable () -> Void)?
     private var disconnectReason: RuntimeFailure?
     private var disconnectHandler: (@Sendable (RuntimeFailure) -> Void)?
+    // Only the selection of a relay is locked here. Its I/O still runs on its
+    // own queues, with no shared backpressure with the primary client.
+    private let terminalLaneLock = NSLock()
+    private var terminalRelay: RuntimeClient?
+    private var terminalLaneEnded = false
     /// Atlas asked the task service to stop (`shutdown`): its output closing is then
     /// that stop, not a disconnect. Touched only on `queue`.
     private var shutdownRequested = false
@@ -288,6 +293,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private func fail(_ error: any Error) {
         guard !closed else { return }
         closed = true
+        closeTerminalLane()
         let reason = (error as? RuntimeFailure) ?? RuntimeFailure(error.localizedDescription)
         agentIdentitiesAvailable = false
         hostFoldersAvailable = false
@@ -332,6 +338,10 @@ public final class RuntimeClient: @unchecked Sendable {
     /// after another are encoded on `encoding`, admitted on `queue` and written by the one
     /// `writes` queue, each in that order. Only the timeout is checked on the caller.
     func submit(_ method: String, params: JSONValue, timeout: TimeInterval, reply continuation: RuntimeReplySink) throws {
+        if Self.terminalLaneMethods.contains(method), let relay = terminalLaneLock.withLock({ terminalRelay }) {
+            try relay.submit(method, params: params, timeout: timeout, reply: continuation)
+            return
+        }
         let workspaceOperation = WorkspaceRecoveryOperation(method: method)
         let cleanupPreview = method == "session.workspace.cleanup.preview"
         let cleanupCommit = method == "session.workspace.cleanup.commit"
@@ -951,6 +961,68 @@ public final class RuntimeClient: @unchecked Sendable {
             if let disconnectReason { handler(disconnectReason) } else { disconnectHandler = handler }
         }
     }
+
+    private static let terminalLaneMethods: Set<String> = [
+        "session.input", "session.resize", "session.interrupt", "session.output",
+        "terminal.input", "terminal.resize", "terminal.output",
+    ]
+
+    public var hasTerminalLane: Bool { terminalLaneLock.withLock { terminalRelay != nil } }
+
+    /// Opens a second channel supplied by the caller on the primary SSH master.
+    /// Only I/O for existing terminals is routed over it. When it drops, new
+    /// requests use the primary. Requests with uncertain delivery are never replayed.
+    @discardableResult public func connectTerminalLane(hello: JSONValue, transport: RuntimeTransport) async throws -> Bool {
+        guard case .array(let capabilities) = hello["capabilities"],
+              capabilities.contains(.string("terminal_lane_v1")),
+              let token = hello["terminal_lane_token"].string else { return false }
+        let relay = try RuntimeClient(transport: transport)
+        do {
+            let attached = try await relay.request("terminal.lane", params: .object(["token": .string(token)]), timeout: 4)
+            try Task.checkCancellation()
+            guard attached["connected"] == .bool(true), await installTerminalRelay(relay) else {
+                relay.disconnect()
+                return false
+            }
+            return true
+        } catch {
+            relay.disconnect()
+            throw error
+        }
+    }
+
+    private func installTerminalRelay(_ relay: RuntimeClient) async -> Bool {
+        await withCheckedContinuation { continuation in
+            relay.queue.async { [self] in
+                guard !relay.closed else { continuation.resume(returning: false); return }
+                let installed = terminalLaneLock.withLock {
+                    guard !terminalLaneEnded, terminalRelay == nil else { return false }
+                    terminalRelay = relay
+                    return true
+                }
+                if installed {
+                    relay.disconnectHandler = { [weak self, weak relay] _ in
+                        guard let self, let relay else { return }
+                        terminalLaneLock.withLock {
+                            if terminalRelay === relay { terminalRelay = nil }
+                        }
+                    }
+                }
+                continuation.resume(returning: installed)
+            }
+        }
+    }
+
+    private func closeTerminalLane() {
+        let relay = terminalLaneLock.withLock {
+            terminalLaneEnded = true
+            let relay = terminalRelay
+            terminalRelay = nil
+            return relay
+        }
+        relay?.disconnect()
+    }
+
     /// Close only this child/relay, without sending shutdown to its task service.
     public func disconnect() { queue.async { [self] in fail(RuntimeFailure("Disconnected")) } }
 

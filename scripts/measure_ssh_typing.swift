@@ -326,6 +326,7 @@ private struct Config: Decodable {
     /// What the channel runs: the helper's `attach`.
     var script: String
     var compression: Bool
+    var terminalLane: Bool?
     var typed: String, resized: String, reopened: String, scrolled: String
     /// Every stand-in agent's task, to tell their bytes from the idle shells'.
     var agents: [String]
@@ -456,6 +457,13 @@ private final class Run {
         opened = .now
         _ = try await client.request("hello", timeout: 60)
         let hello = try await client.request("hello")
+        if config.terminalLane != false {
+            let args = ["--tee", config.tee + ".terminal", ssh.executable.path]
+                + arguments.channel(config.script + " --lane terminal", reuseOnly: true)
+            let terminalTransport = RuntimeTransport.process(executable: own, arguments: args,
+                environment: ssh.environment, dataDirectory: data, logName: "host-terminal.log")
+            _ = try? await client.connectTerminalLane(hello: hello, transport: terminalTransport)
+        }
         let answered = ContinuousClock.now
         _ = try? await client.checkTools()
         let first = try await client.snapshot()
@@ -477,6 +485,7 @@ private final class Run {
             "tasks": sessions.count, "running": running.count,
             "helper": hello["build"].string ?? hello["runtime_version"].string ?? "unknown",
             "health": capabilities.contains("runtime_health_v1"), "output_wait": capabilities.contains("output_wait_v1"),
+            "terminal_lane": client.hasTerminalLane,
         ] as [String: Any]
         // The shown terminal's history first, as at launch. Then every other running task's, one
         // after the other, as someone looking through their tasks does: on to the next when
@@ -575,6 +584,13 @@ private final class Run {
 
     // MARK: Typing
 
+    func transportSample() -> TeeSample? {
+        guard let primary = TeeSample.read(config.tee) else { return nil }
+        guard let terminal = TeeSample.read(config.tee + ".terminal") else { return primary }
+        let kinds = primary.kinds.merging(terminal.kinds) { $0.merging($1, uniquingKeysWith: +) }
+        return TeeSample(at: max(primary.at, terminal.at), kinds: kinds)
+    }
+
     /// Bytes a second by what they were for, between two of the counter's samples.
     func traffic(from before: TeeSample?, to after: TeeSample?, shown: String, seconds whole: Double? = nil) -> [String: Any] {
         guard let before, let after, after.at > before.at else { return ["missing": true] }
@@ -620,7 +636,7 @@ private final class Run {
         var due: [ContinuousClock.Instant] = [], late: [Double] = []
         try begin("typing")
         PerformanceLog.shared.startRecording()
-        let teeBefore = TeeSample.read(config.tee)
+        let teeBefore = transportSample()
         let (cpuBefore, snapshotsBefore) = (mainThreadCPU(), snapshotCount)
         let start = ContinuousClock.now + .milliseconds(100)
         for index in 0..<config.keys {
@@ -640,7 +656,7 @@ private final class Run {
         let log = PerformanceLog.shared.state.withLock { $0 }
         PerformanceLog.shared.stopRecording()
         try? await Task.sleep(for: .milliseconds(150))
-        let teeAfter = TeeSample.read(config.tee)
+        let teeAfter = transportSample()
         say("PHASE typing end")
         let echoed = min(recorder.fed.count, due.count)
         let typing = PerformanceGesture.typing.rawValue
@@ -693,7 +709,7 @@ private final class Run {
     func resizing() async throws {
         guard config.resizes > 0 else { return }
         try begin("resize")
-        let teeBefore = TeeSample.read(config.tee)
+        let teeBefore = transportSample()
         let presentation = present(config.resized)
         // Shown here for the first time: the task's terminal takes this pane's size.
         var moment = ContinuousClock.now
@@ -719,7 +735,7 @@ private final class Run {
         report["resize"] = [
             "first_show_ms": show as Any? ?? NSNull(), "to_request_ms": stats(toRequest), "to_answer_ms": stats(toAnswer),
             "to_redraw_ms": stats(toRedraw), "lost": lost,
-            "bytes_per_second": traffic(from: teeBefore, to: TeeSample.read(config.tee), shown: config.resized),
+            "bytes_per_second": traffic(from: teeBefore, to: transportSample(), shown: config.resized),
         ] as [String: Any]
         say("PHASE resize end")
         try alive()
@@ -730,7 +746,7 @@ private final class Run {
     func reopening() async throws {
         guard config.reopens > 0 else { return }
         try begin("reopen")
-        let teeBefore = TeeSample.read(config.tee)
+        let teeBefore = transportSample()
         var toNewest: [Double] = [], bytes: [Double] = [], lost = 0
         for generation in 1...config.reopens {
             try await Task.sleep(for: .milliseconds(1000))
@@ -746,7 +762,7 @@ private final class Run {
         try? await Task.sleep(for: .milliseconds(150))
         report["reopen"] = [
             "to_newest_ms": stats(toNewest), "history_bytes": stats(bytes), "lost": lost,
-            "bytes_per_second": traffic(from: teeBefore, to: TeeSample.read(config.tee), shown: config.reopened),
+            "bytes_per_second": traffic(from: teeBefore, to: transportSample(), shown: config.reopened),
         ] as [String: Any]
         say("PHASE reopen end")
         try alive()
@@ -853,7 +869,7 @@ struct MeasureSSHTyping {
         run.report["errors"] = order.prefix(12).map { counts[$0]! > 1 ? "\($0) (\(counts[$0]!) times)" : $0 }
         if var dropped = run.dropped {
             // What the channel carried over the connection's whole life.
-            dropped["bytes_per_second"] = run.traffic(from: TeeSample(at: 0, kinds: [:]), to: TeeSample.read(config.tee), shown: config.typed, seconds: dropped["after_s"] as? Double)
+            dropped["bytes_per_second"] = run.traffic(from: TeeSample(at: 0, kinds: [:]), to: run.transportSample(), shown: config.typed, seconds: dropped["after_s"] as? Double)
             run.report["dropped"] = dropped
         }
         if let failure { run.report["failed"] = failure }

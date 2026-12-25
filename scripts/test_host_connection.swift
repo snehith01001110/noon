@@ -75,6 +75,9 @@ private final class ConnectionHistory: @unchecked Sendable {
         let hello = try await first.request("hello")
         try require(hello["host"]["os"].string == "linux", "Not a Linux helper")
         try require(hello["build"].string == args[5], "Wrong helper build")
+        if case .array(let capabilities) = hello["capabilities"], capabilities.contains(.string("terminal_lane_v1")) {
+            try require(first.hasTerminalLane, "The app did not open the terminal channel on its SSH master")
+        }
         say("PASS first connection: actual host-key PTY prompt, bundle upload, matching Linux helper, hello")
         if args.count == 7 {
             try require(authentication.passphraseEntered, "The protected key never asked through its authentication PTY")
@@ -105,6 +108,24 @@ private final class ConnectionHistory: @unchecked Sendable {
         }
         try require(launchFailure == nil, "Fixture launch failed: \(launchFailure ?? "")")
         guard let baseline = try await first.snapshot().sessions.first(where: { $0.id == session }) else { throw RuntimeFailure("Missing baseline task") }
+        if first.hasTerminalLane {
+            _ = try await first.request("session.input", params: .object([
+                "id": .string(session), "data": .string(Data("before-lane-loss\n".utf8).base64EncodedString()),
+            ]))
+            try await until("The terminal lane did not echo input") {
+                (try? await terminalText(first, session).contains("fixture:before-lane-loss")) == true
+            }
+            try await action("drop-terminal-lane")
+            try await until("The app did not retire the lost terminal channel") { !first.hasTerminalLane }
+            _ = try await first.request("session.input", params: .object([
+                "id": .string(session), "data": .string(Data("after-lane-loss\n".utf8).base64EncodedString()),
+            ]))
+            try await until("The primary channel did not echo input after a terminal-lane loss") {
+                (try? await terminalText(first, session).contains("fixture:after-lane-loss")) == true
+            }
+            try require(await connection.client === first, "The terminal channel's loss also disconnected the primary")
+            say("PASS terminal lane: input and echo on the second channel, then on the same primary after the second channel exits")
+        }
         let socket = try SSHArguments.socket(host: host, dataDirectory: root)
         let argv = SSHArguments(host: host, socket: socket, configuration: config)
         let closed = try await SSHCommands.run(SSHCommand(executable: config.executable, arguments: argv.control("exit"), environment: config.environment))

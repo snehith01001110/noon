@@ -25,6 +25,7 @@ pub(super) struct Waiter {
     request: Request,
     id: String,
     until: Instant,
+    peer: Option<crate::listen::Peer>,
 }
 
 impl Server {
@@ -118,7 +119,11 @@ impl Server {
     /// `session.output` with `wait_ms` while the task runs and has nothing
     /// after the cursor: held, and true. Otherwise false, and the caller
     /// answers it now (with the output, an error, or the ended task's page).
-    pub(super) fn wait_for_output(&mut self, request: &Request) -> bool {
+    pub(super) fn wait_for_output(
+        &mut self,
+        request: &Request,
+        peer: Option<crate::listen::Peer>,
+    ) -> bool {
         let wait = request.params["wait_ms"].as_u64().unwrap_or(0);
         // One of another version is refused now, not when its wait ends.
         if request.method != "session.output"
@@ -155,6 +160,7 @@ impl Server {
             request: request.clone(),
             id: id.to_string(),
             until: Instant::now() + Duration::from_millis(wait).min(WAIT_LIMIT),
+            peer,
         });
         true
     }
@@ -169,7 +175,11 @@ impl Server {
 
     /// TP1: a reply, sent at the end of this turn (`deliver_replies`).
     pub(super) fn reply(&mut self, response: Response) {
-        self.outbox.push_back(response);
+        if matches!(response.peer, Some(crate::listen::Peer::Terminal(_))) {
+            self.terminal_outbox.push_back(response);
+        } else {
+            self.outbox.push_back(response);
+        }
     }
 
     /// TP1: sends this turn's replies and answered waits, and those held
@@ -177,14 +187,35 @@ impl Server {
     /// next turn, so a client that reads slowly never ends the runtime (the
     /// stdio channel holds 16). One that reads nothing for `OUTBOX_LIMIT`
     /// replies is gone, as before.
-    pub(super) fn deliver_replies(&mut self, responses: &SyncSender<Response>) -> Result<()> {
-        let answered = self.answer_output_waiters();
-        self.outbox.extend(answered);
-        while let Some(response) = self.outbox.pop_front() {
+    pub(super) fn deliver_replies(
+        &mut self,
+        responses: &SyncSender<Response>,
+        terminals: Option<&SyncSender<Response>>,
+        clients: Option<&crate::listen::Clients>,
+    ) -> Result<()> {
+        for response in self.answer_output_waiters() {
+            self.reply(response);
+        }
+        if let (Some(terminals), Some(clients)) = (terminals, clients) {
+            self.terminal_outbox
+                .retain(|reply| reply.peer.is_some_and(|peer| clients.current(peer)));
+            if Self::send_outbox(&mut self.terminal_outbox, terminals).is_err() {
+                clients.drop_terminal();
+                self.terminal_outbox.clear();
+            }
+        }
+        Self::send_outbox(&mut self.outbox, responses)
+    }
+
+    fn send_outbox(
+        outbox: &mut std::collections::VecDeque<Response>,
+        responses: &SyncSender<Response>,
+    ) -> Result<()> {
+        while let Some(response) = outbox.pop_front() {
             match responses.try_send(response) {
                 Ok(()) => {}
                 Err(TrySendError::Full(response)) => {
-                    self.outbox.push_front(response);
+                    outbox.push_front(response);
                     break;
                 }
                 Err(TrySendError::Disconnected(_)) => {
@@ -192,7 +223,7 @@ impl Server {
                 }
             }
         }
-        if self.outbox.len() > OUTBOX_LIMIT {
+        if outbox.len() > OUTBOX_LIMIT {
             anyhow::bail!("client is not consuming responses");
         }
         Ok(())
@@ -233,7 +264,7 @@ impl Server {
         due.into_iter()
             .map(|waiter| {
                 let reply = self.handle(&waiter.request);
-                Response::new(waiter.request.id, reply)
+                Response::new(waiter.request.id, reply).to(waiter.peer)
             })
             .collect()
     }

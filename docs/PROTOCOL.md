@@ -275,6 +275,18 @@ A runtime has one client at a time. Started by the app (`serve --data-dir D`), t
 
 `session.output` takes `wait_ms` (0–5000; capability `output_wait_v1`, SH7). While the task runs and has no output after `after`, the reply waits until some is readable (a waiting reply's task has its output collected at once, rather than after the 40 ms batch, when its last batch was a batch ago or more: a streaming task keeps its batch; since TP1 neither waits for the disk), the task stops running, or `wait_ms` passes (an empty page); otherwise it is answered at once, as without `wait_ms`. The wait is held by the control loop, not a worker: other requests are served meanwhile, and at most 64 replies wait at once (more are answered at once). A keystroke's echo then costs about one round trip (12–24 ms after the input locally, measured November 9). The app uses it (SP1): each terminal's output loop asks with `wait_ms: 2000` when the capability is offered, and asks again as soon as a reply comes; without it the app polls every 100 ms.
 
+**SSH terminal channel (ST3).** A listening helper offers `terminal_lane_v1`
+and `terminal_lane_token` to its primary connection in `hello`. The app can
+open one additional channel on the same SSH master using
+`attach --data-dir D --no-start --lane terminal`. The first request on that
+channel is `terminal.lane {token}`, which replies `{connected: true}` when it
+belongs to the current primary. The runtime then accepts `session.input`,
+`session.resize`, `session.interrupt`, `session.output`, `terminal.input`,
+`terminal.resize` and `terminal.output` there. Replies, including waited
+output, use that same channel and its own writer. The lane leaves when its
+primary leaves or is replaced. Without a lane the app sends new terminal I/O
+over the primary. It never replays input with uncertain delivery.
+
 On Linux, when a task's workspace watcher is unavailable (`workspace_watch/observer_state` `unavailable`), the runtime's log names the computer's inotify limits (`max_user_watches`, `max_user_instances`) and their fix; the journal's vocabulary is unchanged.
 
 ## Files (FV1)

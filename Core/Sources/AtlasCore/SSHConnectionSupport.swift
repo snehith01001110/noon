@@ -73,8 +73,11 @@ public struct SSHArguments: Sendable {
     public var master: [String] {
         base + ["-o", "Compression=\(configuration.compression ? "yes" : "no")", "-N", "-M", "-S", socket.path, "-o", "ControlMaster=yes", "-o", "ControlPersist=no", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "ForwardAgent=no", "-o", "StrictHostKeyChecking=ask", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=20", "-o", "LogLevel=ERROR"] + destination
     }
-    public func channel(_ script: String, socket: URL? = nil) -> [String] {
-        base + ["-o", "Compression=\(configuration.compression ? "yes" : "no")", "-S", (socket ?? self.socket).path, "-o", "ControlMaster=no", "-o", "BatchMode=yes", "-o", "ForwardAgent=no", "-o", "StrictHostKeyChecking=ask", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=20", "-o", "LogLevel=ERROR", "-T"] + destination + [ShellQuote.command(script)]
+    public func channel(_ script: String, socket: URL? = nil, reuseOnly: Bool = false) -> [String] {
+        // OpenSSH tries the control socket first. If that socket disappears,
+        // a secondary channel has no independent way to reach the host.
+        let fallback = reuseOnly ? ["-o", "ProxyCommand=/usr/bin/false"] : []
+        return base + fallback + ["-o", "Compression=\(configuration.compression ? "yes" : "no")", "-S", (socket ?? self.socket).path, "-o", "ControlMaster=no", "-o", "BatchMode=yes", "-o", "ForwardAgent=no", "-o", "StrictHostKeyChecking=ask", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=20", "-o", "LogLevel=ERROR", "-T"] + destination + [ShellQuote.command(script)]
     }
     public var resolvedConfiguration: [String] { base + ["-G", "-o", "ForwardAgent=no", "-o", "StrictHostKeyChecking=ask", "-o", "ClearAllForwardings=yes"] + destination }
 

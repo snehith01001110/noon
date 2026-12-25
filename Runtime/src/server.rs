@@ -40,8 +40,8 @@ extern "C" fn terminate(_: i32) {
 
 enum Message {
     /// Sent at the instant (TP0: its wait in the queue).
-    Request(Request, Instant),
-    Invalid(String),
+    Request(Request, Instant, Option<crate::listen::Peer>),
+    Invalid(String, Option<crate::listen::Peer>),
     Workspace(String, Result<crate::repository_identity::Worktree>),
     /// The workspace creator holds the project's operation lock: its checkout
     /// starts now, and the preparation deadline counts from here (PF1).
@@ -294,6 +294,7 @@ struct Server {
     rings: crate::output_ring::Rings,
     /// Replies the reply channel had no room for yet (TP1).
     outbox: std::collections::VecDeque<Response>,
+    terminal_outbox: std::collections::VecDeque<Response>,
     journal: journal::Journal,
     /// XP6: tasks preparing their copies, and those copies.
     copies: copying::Copies,
@@ -2677,17 +2678,30 @@ pub fn run() -> Result<()> {
         &dir,
         listening,
         Arc::clone(&disconnected),
-        move |frame| {
+        move |frame, peer| {
             let message = match serde_json::from_slice::<Request>(&frame) {
-                Ok(request) => Message::Request(request, Instant::now()),
-                Err(error) => Message::Invalid(error.to_string()),
+                Ok(request) => Message::Request(request, Instant::now(), peer),
+                Err(error) => Message::Invalid(error.to_string(), peer),
             };
             deliver.send(message).is_ok()
         },
-        move |error| invalid.send(Message::Invalid(error)).is_ok(),
+        move |error| invalid.send(Message::Invalid(error, None)).is_ok(),
     )?;
     let (responses, output) = mpsc::sync_channel::<Response>(if listening { 1024 } else { 16 });
     let writer_thread = crate::listen::writer(clients.clone(), output, Arc::clone(&disconnected));
+    let (terminal_responses, terminal_writer) = if listening {
+        let (responses, output) = mpsc::sync_channel::<Response>(64);
+        (
+            Some(responses),
+            Some(crate::listen::writer(
+                clients.clone(),
+                output,
+                Arc::clone(&disconnected),
+            )),
+        )
+    } else {
+        (None, None)
+    };
     let dir_for_architecture = dir.clone();
     let tx_for_architecture = tx.clone();
     let tx_for_codegraph = tx.clone();
@@ -2718,6 +2732,7 @@ pub fn run() -> Result<()> {
         output_last_stored: HashMap::new(),
         rings,
         outbox: Default::default(),
+        terminal_outbox: Default::default(),
         journal: Default::default(),
         architecture: crate::architecture::jobs::Jobs::new(&dir_for_architecture, {
             let tx = tx_for_architecture;
@@ -2754,8 +2769,42 @@ pub fn run() -> Result<()> {
         let received = rx.recv_timeout(wait);
         let (turn, what) = (Instant::now(), turns::begin(&received));
         match received {
-            Ok(Message::Request(request, _)) => {
-                if routing::is_inspection(&request.method) {
+            Ok(Message::Request(request, _, peer)) => {
+                let connected = clients.as_deref();
+                if let Some(terminal @ crate::listen::Peer::Terminal(_)) = peer {
+                    if connected.is_none_or(|clients| !clients.current(terminal)) {
+                        continue;
+                    }
+                    if !crate::listen::terminal_method(&request.method) {
+                        server.reply(
+                            Response::new(
+                                request.id,
+                                Err(anyhow::anyhow!(
+                                    "Method is unavailable on the terminal lane"
+                                )),
+                            )
+                            .to(peer),
+                        );
+                    } else if request.method.starts_with("terminal.") {
+                        server.terminal(&request, peer);
+                    } else if !server.wait_for_output(&request, peer) {
+                        let result = server.handle(&request);
+                        server.reply(Response::new(request.id, result).to(peer));
+                    }
+                } else if request.method == "hello" {
+                    let mut result = server.handle(&request);
+                    if let (Ok(hello), Some(crate::listen::Peer::Primary(epoch)), Some(clients)) =
+                        (&mut result, peer, connected)
+                    {
+                        if let Some(token) = clients.terminal_token(epoch) {
+                            hello["terminal_lane_token"] = json!(token);
+                            if let Some(capabilities) = hello["capabilities"].as_array_mut() {
+                                capabilities.push(json!(crate::listen::TERMINAL_LANE));
+                            }
+                        }
+                    }
+                    server.reply(Response::new(request.id, result).to(peer));
+                } else if routing::is_inspection(&request.method) {
                     if let Err(error) = server.inspect(&request) {
                         server.reply(Response::new(request.id, Err(error)));
                     }
@@ -2798,19 +2847,22 @@ pub fn run() -> Result<()> {
                     server.reply(Response::new(request.id, Ok(json!({"stopped":true}))));
                     break;
                 } else if request.method.starts_with("terminal.") {
-                    server.terminal(&request);
-                } else if server.wait_for_output(&request) {
+                    server.terminal(&request, None);
+                } else if server.wait_for_output(&request, None) {
                     // SH7: answered once output arrives or its wait ends.
                 } else {
                     let response = Response::new(request.id.clone(), server.handle(&request));
                     server.reply(response);
                 }
             }
-            Ok(Message::Invalid(error)) => {
-                server.reply(Response::new(
-                    String::new(),
-                    Err(anyhow::anyhow!("invalid request: {error}")),
-                ));
+            Ok(Message::Invalid(error, peer)) => {
+                server.reply(
+                    Response::new(
+                        String::new(),
+                        Err(anyhow::anyhow!("invalid request: {error}")),
+                    )
+                    .to(peer),
+                );
             }
             Ok(Message::Merged) => server.merged(),
             Ok(Message::GitWrite(id, response)) => {
@@ -2939,7 +2991,7 @@ pub fn run() -> Result<()> {
         let (handled, tail) = (turn.elapsed(), Instant::now());
         let due = server.flush_due_output()?;
         server.store_output(false);
-        server.deliver_replies(&responses)?;
+        server.deliver_replies(&responses, terminal_responses.as_ref(), clients.as_deref())?;
         wait = due.map_or(Duration::from_millis(50), |due| {
             due.clamp(Duration::from_millis(1), Duration::from_millis(50))
         });
@@ -2963,10 +3015,12 @@ pub fn run() -> Result<()> {
     server.shutdown(&rx)?;
     server.drain_replies(&responses, Duration::from_secs(1)); // before the process exits
     drop(responses);
+    drop(terminal_responses);
     let flush_deadline = Instant::now() + Duration::from_secs(1);
     while !writer_thread.is_finished() && Instant::now() < flush_deadline {
         std::thread::sleep(Duration::from_millis(5));
     }
+    drop(terminal_writer);
     server.mark_clean_shutdown();
     Ok(())
 }

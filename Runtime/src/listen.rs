@@ -29,6 +29,8 @@ pub const BUILD: &str = match option_env!("NOON_BUILD") {
     None => concat!(env!("CARGO_PKG_VERSION"), "-dev"),
 };
 pub const SOCKET: &str = "control.sock";
+const TERMINAL_SOCKET: &str = "tty.sock";
+pub const TERMINAL_LANE: &str = "terminal_lane_v1";
 /// With no client and nothing running for this long, the runtime exits.
 pub const IDLE_EXIT: Duration = Duration::from_secs(15 * 60);
 /// A client that takes no bytes for this long is dropped, so a stalled
@@ -63,11 +65,25 @@ struct Client {
     control: UnixStream,
 }
 
-/// The one connected client, if any. Whether one is present and since when
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Peer {
+    Primary(u64),
+    Terminal(u64),
+}
+
+#[derive(Default)]
+struct Connected {
+    primary: Option<Client>,
+    terminal: Option<Client>,
+    terminal_token: Option<String>,
+    generation: u64,
+}
+
+/// The primary client and its optional terminal channel. Whether a primary is present and since when
 /// none is are atomics, so the control loop's idle check never waits on a
 /// lock that I/O could hold.
 pub struct Clients {
-    current: Mutex<(Option<Client>, u64)>,
+    current: Mutex<Connected>,
     base: Instant,
     /// Set, under `current`'s lock, once the runtime is ending: nobody is
     /// admitted after it.
@@ -79,7 +95,7 @@ pub struct Clients {
 impl Clients {
     fn new() -> Arc<Clients> {
         Arc::new(Clients {
-            current: Mutex::new((None, 0)),
+            current: Mutex::new(Connected::default()),
             base: Instant::now(),
             closed: AtomicBool::new(false),
             present: AtomicBool::new(false),
@@ -87,7 +103,7 @@ impl Clients {
         })
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, (Option<Client>, u64)> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Connected> {
         self.current.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -108,8 +124,12 @@ impl Clients {
     /// for its last replies; one refused sees its connection end and finds no
     /// runtime (or the next one) when it tries again.
     pub fn close(&self) {
-        let _current = self.lock();
-        self.closed.store(true, Ordering::SeqCst);
+        let terminal = {
+            let mut current = self.lock();
+            self.closed.store(true, Ordering::SeqCst);
+            current.terminal.take()
+        };
+        Self::end(terminal);
     }
 
     /// `close`, only when no client has been here for `idle`; whether it did.
@@ -131,40 +151,83 @@ impl Clients {
     /// Writes one response line to the client; a client that can't take it
     /// is dropped. With no client the line is dropped: a reply to a client
     /// that left has no reader (the next one reads state, not old replies).
-    pub fn send(&self, line: &[u8]) {
-        let (generation, stream) = {
+    fn send_to(&self, peer: Option<Peer>, line: &[u8]) {
+        let (peer, stream) = {
             let current = self.lock();
-            let Some(client) = current.0.as_ref() else {
+            let selected = match peer {
+                Some(Peer::Terminal(epoch)) => {
+                    current.terminal.as_ref().filter(|c| c.generation == epoch)
+                }
+                Some(Peer::Primary(epoch)) => {
+                    current.primary.as_ref().filter(|c| c.generation == epoch)
+                }
+                None => current.primary.as_ref(),
+            };
+            let Some(client) = selected else {
                 return;
             };
-            (client.generation, Arc::clone(&client.stream))
+            (
+                peer.unwrap_or(Peer::Primary(client.generation)),
+                Arc::clone(&client.stream),
+            )
         };
         let written = {
             let mut stream = stream.lock().unwrap_or_else(|p| p.into_inner());
             stream.write_all(line).and_then(|()| stream.flush()).is_ok()
         };
         if !written {
-            self.left(generation);
+            self.left_peer(peer);
         }
+    }
+
+    pub fn current(&self, peer: Peer) -> bool {
+        let current = self.lock();
+        match peer {
+            Peer::Primary(epoch) => current
+                .primary
+                .as_ref()
+                .is_some_and(|c| c.generation == epoch),
+            Peer::Terminal(epoch) => current
+                .terminal
+                .as_ref()
+                .is_some_and(|c| c.generation == epoch),
+        }
+    }
+
+    pub fn terminal_token(&self, epoch: u64) -> Option<String> {
+        let current = self.lock();
+        current.primary.as_ref().filter(|c| c.generation == epoch)?;
+        current.terminal_token.clone()
+    }
+
+    pub fn drop_terminal(&self) {
+        let terminal = self.lock().terminal.take();
+        Self::end(terminal);
     }
 
     fn admit(&self, stream: UnixStream) -> Option<u64> {
         let control = stream.try_clone().ok()?;
-        let (generation, old) = {
+        let (generation, old, terminal) = {
             let mut current = self.lock();
             if self.closed.load(Ordering::SeqCst) {
                 return None;
             }
-            current.1 += 1;
-            let generation = current.1;
+            current.generation += 1;
+            let generation = current.generation;
             let client = Client {
                 generation,
                 stream: Arc::new(Mutex::new(stream)),
                 control,
             };
             self.present.store(true, Ordering::SeqCst);
-            (generation, current.0.replace(client))
+            current.terminal_token = Some(crate::ids::Uuid::new_v4().to_string());
+            (
+                generation,
+                current.primary.replace(client),
+                current.terminal.take(),
+            )
         };
+        Self::end(terminal);
         if let Some(old) = old {
             diag!("another client connected; the previous one was replaced");
             // Its last line, after any reply being written to it; never
@@ -180,21 +243,57 @@ impl Clients {
         Some(generation)
     }
 
-    fn left(&self, generation: u64) {
-        let gone = {
+    fn admit_terminal(&self, stream: UnixStream, token: &str) -> Option<Peer> {
+        let control = stream.try_clone().ok()?;
+        let mut current = self.lock();
+        if self.closed.load(Ordering::SeqCst)
+            || current.terminal_token.as_deref() != Some(token)
+            || current.terminal.is_some()
+        {
+            return None;
+        }
+        current.generation += 1;
+        let generation = current.generation;
+        current.terminal = Some(Client {
+            generation,
+            stream: Arc::new(Mutex::new(stream)),
+            control,
+        });
+        Some(Peer::Terminal(generation))
+    }
+
+    fn left_peer(&self, peer: Peer) {
+        let (gone, terminal) = {
             let mut current = self.lock();
-            if current
-                .0
-                .as_ref()
-                .is_none_or(|c| c.generation != generation)
-            {
-                return;
+            match peer {
+                Peer::Primary(epoch)
+                    if current
+                        .primary
+                        .as_ref()
+                        .is_some_and(|c| c.generation == epoch) =>
+                {
+                    self.gone_at_ms.store(self.now_ms(), Ordering::SeqCst);
+                    self.present.store(false, Ordering::SeqCst);
+                    current.terminal_token = None;
+                    (current.primary.take(), current.terminal.take())
+                }
+                Peer::Terminal(epoch)
+                    if current
+                        .terminal
+                        .as_ref()
+                        .is_some_and(|c| c.generation == epoch) =>
+                {
+                    (current.terminal.take(), None)
+                }
+                _ => return,
             }
-            self.gone_at_ms.store(self.now_ms(), Ordering::SeqCst);
-            self.present.store(false, Ordering::SeqCst);
-            current.0.take()
         };
-        if let Some(client) = gone {
+        Self::end(gone);
+        Self::end(terminal);
+    }
+
+    fn end(client: Option<Client>) {
+        if let Some(client) = client {
             let _ = client.control.shutdown(std::net::Shutdown::Both);
         }
     }
@@ -229,8 +328,8 @@ fn peer_uid(stream: &UnixStream) -> Option<libc::uid_t> {
 /// Binds `<dir>/control.sock` (0600; the folder is 0700). A socket file left
 /// by a runtime that died is replaced only once nothing answers on it; the
 /// data folder's lock, already held, says no other runtime serves here.
-fn bind(dir: &Path) -> Result<UnixListener> {
-    let path = dir.join(SOCKET);
+fn bind(dir: &Path, socket: &str) -> Result<UnixListener> {
+    let path = dir.join(socket);
     // `sun_path`: 104 bytes on macOS, 108 on Linux, with its NUL.
     let limit = if cfg!(target_os = "macos") { 103 } else { 107 };
     let length = path.as_os_str().len();
@@ -255,11 +354,13 @@ fn bind(dir: &Path) -> Result<UnixListener> {
 /// responses go out through the returned [`Clients`].
 fn start(
     dir: &Path,
-    deliver: impl Fn(Vec<u8>) -> bool + Send + Clone + 'static,
+    deliver: impl Fn(Vec<u8>, Option<Peer>) -> bool + Send + Clone + 'static,
     invalid: impl Fn(String) -> bool + Send + Clone + 'static,
 ) -> Result<Arc<Clients>> {
-    let listener = bind(dir)?;
+    let listener = bind(dir, SOCKET)?;
+    let terminal_listener = bind(dir, TERMINAL_SOCKET)?;
     let clients = Clients::new();
+    start_terminal_listener(terminal_listener, Arc::clone(&clients), deliver.clone());
     let accepting = Arc::clone(&clients);
     let me = unsafe { libc::geteuid() };
     std::thread::spawn(move || {
@@ -287,7 +388,7 @@ fn start(
                         crate::protocol::REQUEST_FRAME,
                     ) {
                         Ok(Some(frame)) => {
-                            if !deliver(frame) {
+                            if !deliver(frame, Some(Peer::Primary(generation))) {
                                 break;
                             }
                         }
@@ -299,12 +400,79 @@ fn start(
                         }
                     }
                 }
-                clients.left(generation);
+                clients.left_peer(Peer::Primary(generation));
                 diag!("client {generation} disconnected");
             });
         }
     });
     Ok(clients)
+}
+
+fn start_terminal_listener(
+    listener: UnixListener,
+    clients: Arc<Clients>,
+    deliver: impl Fn(Vec<u8>, Option<Peer>) -> bool + Send + Clone + 'static,
+) {
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            if peer_uid(&stream) != Some(unsafe { libc::geteuid() }) {
+                continue;
+            }
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
+            let Ok(reading) = stream.try_clone() else {
+                continue;
+            };
+            let mut reader = std::io::BufReader::new(reading);
+            // The token is a frame on the pipe, never a shell argument.
+            let request = crate::protocol::read_frame(&mut reader)
+                .ok()
+                .flatten()
+                .and_then(|frame| serde_json::from_slice::<crate::protocol::Request>(&frame).ok());
+            let Some(request) = request
+                .filter(|r| r.method == "terminal.lane" && r.version == crate::protocol::VERSION)
+            else {
+                continue;
+            };
+            let Some(token) = request.params["token"].as_str() else {
+                continue;
+            };
+            let _ = reader.get_ref().set_read_timeout(None);
+            let Some(peer) = clients.admit_terminal(stream, token) else {
+                continue;
+            };
+            let reply = crate::protocol::Response::new(
+                request.id,
+                Ok(serde_json::json!({"connected": true})),
+            );
+            if let Ok(mut line) = serde_json::to_vec(&reply) {
+                line.push(b'\n');
+                clients.send_to(Some(peer), &line);
+            }
+            let (deliver, clients) = (deliver.clone(), Arc::clone(&clients));
+            std::thread::spawn(move || {
+                while let Ok(Some(frame)) = crate::protocol::read_frame(&mut reader) {
+                    if !deliver(frame, Some(peer)) {
+                        break;
+                    }
+                }
+                clients.left_peer(peer);
+            });
+        }
+    });
+}
+
+pub fn terminal_method(method: &str) -> bool {
+    matches!(
+        method,
+        "session.input"
+            | "session.resize"
+            | "session.interrupt"
+            | "session.output"
+            | "terminal.input"
+            | "terminal.resize"
+            | "terminal.output"
+    )
 }
 
 /// The runtime's client: stdin (the app's pipe; `closed` is set when it
@@ -314,7 +482,7 @@ pub fn clients(
     dir: &Path,
     listening: bool,
     closed: Arc<std::sync::atomic::AtomicBool>,
-    deliver: impl Fn(Vec<u8>) -> bool + Send + Clone + 'static,
+    deliver: impl Fn(Vec<u8>, Option<Peer>) -> bool + Send + Clone + 'static,
     invalid: impl Fn(String) -> bool + Send + Clone + 'static,
 ) -> Result<Option<Arc<Clients>>> {
     if listening {
@@ -328,7 +496,7 @@ pub fn clients(
         while let Ok(Some(frame)) =
             crate::protocol::read_frame_limited(&mut reader, crate::protocol::REQUEST_FRAME)
         {
-            if !deliver(frame) {
+            if !deliver(frame, None) {
                 break;
             }
         }
@@ -340,9 +508,9 @@ pub fn clients(
 /// Writes each response as one line to the client: stdout, where a failed
 /// write sets `broken` (the app is gone); or the socket's current client,
 /// which a failed write only drops (a listening runtime outlives clients).
-pub fn writer<T: serde::Serialize + Send + 'static>(
+pub fn writer(
     clients: Option<Arc<Clients>>,
-    output: std::sync::mpsc::Receiver<T>,
+    output: std::sync::mpsc::Receiver<crate::protocol::Response>,
     broken: Arc<std::sync::atomic::AtomicBool>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
@@ -350,7 +518,7 @@ pub fn writer<T: serde::Serialize + Send + 'static>(
             while let Ok(response) = output.recv() {
                 if let Ok(mut line) = serde_json::to_vec(&response) {
                     line.push(b'\n');
-                    clients.send(&line);
+                    clients.send_to(response.peer, &line);
                 }
             }
             return;
@@ -374,22 +542,24 @@ pub fn attach() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(2).collect();
     let mut dir = None;
     let mut start = true;
+    let mut terminal = false;
     let mut words = args.iter();
     while let Some(word) = words.next() {
         match word.as_str() {
             "--data-dir" => dir = words.next().map(PathBuf::from),
             "--start" => start = true,
             "--no-start" => start = false,
+            "--lane" if words.next().map(String::as_str) == Some("terminal") => terminal = true,
             other => bail!("attach: unknown argument {other}"),
         }
     }
     let Some(dir) = dir.filter(|d| d.is_absolute()) else {
         bail!("attach requires --data-dir with an absolute PATH");
     };
-    let socket = dir.join(SOCKET);
+    let socket = dir.join(if terminal { TERMINAL_SOCKET } else { SOCKET });
     let stream = match UnixStream::connect(&socket) {
         Ok(stream) => stream,
-        Err(_) if !start => std::process::exit(EXIT_NOT_RUNNING),
+        Err(_) if terminal || !start => std::process::exit(EXIT_NOT_RUNNING),
         Err(_) => match spawn_and_connect(&dir, &socket) {
             Ok(stream) => stream,
             Err(error) => {
@@ -580,8 +750,8 @@ mod tests {
             assert!(Instant::now() < gone, "the dropped listener still answers");
             std::thread::sleep(Duration::from_millis(10));
         }
-        let live = bind(dir.path()).unwrap();
-        assert!(bind(dir.path()).is_err());
+        let live = bind(dir.path(), SOCKET).unwrap();
+        assert!(bind(dir.path(), SOCKET).is_err());
         drop(live);
     }
 
@@ -595,7 +765,7 @@ mod tests {
         clients.admit(stream).unwrap();
         let writing = Arc::clone(&clients);
         // More than the socket buffer, to a peer that never reads.
-        let writer = std::thread::spawn(move || writing.send(&vec![b'x'; 8 << 20]));
+        let writer = std::thread::spawn(move || writing.send_to(None, &vec![b'x'; 8 << 20]));
         std::thread::sleep(Duration::from_millis(200));
         let asked = Instant::now();
         assert!(clients.absent_for().is_none());
@@ -610,7 +780,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let deep = dir.path().join("d".repeat(120));
         std::fs::create_dir(&deep).unwrap();
-        let error = bind(&deep).unwrap_err().to_string();
+        let error = bind(&deep, SOCKET).unwrap_err().to_string();
         assert!(error.contains("bytes, over this system's"), "{error}");
     }
 
@@ -621,11 +791,11 @@ mod tests {
         let (first, _first_peer) = UnixStream::pair().unwrap();
         let one = clients.admit(first).unwrap();
         assert!(!clients.close_idle(Duration::ZERO), "a client is here");
-        clients.left(one);
+        clients.left_peer(Peer::Primary(one));
         assert!(!clients.close_idle(Duration::from_secs(60)), "just left");
         let (second, _second_peer) = UnixStream::pair().unwrap();
         let two = clients.admit(second).unwrap();
-        clients.left(two);
+        clients.left_peer(Peer::Primary(two));
         assert!(clients.close_idle(Duration::ZERO));
         let (late, mut late_peer) = UnixStream::pair().unwrap();
         assert!(clients.admit(late).is_none());
@@ -637,7 +807,7 @@ mod tests {
         clients.close();
         let (late, _late_peer) = UnixStream::pair().unwrap();
         assert!(clients.admit(late).is_none());
-        clients.send(b"stopped\n");
+        clients.send_to(None, b"stopped\n");
         let mut line = [0; 8];
         asking_peer.read_exact(&mut line).unwrap();
         assert_eq!(&line, b"stopped\n");
@@ -655,12 +825,41 @@ mod tests {
         first_peer.read_to_string(&mut seen).unwrap();
         assert_eq!(seen, format!("{REPLACED}\n"));
         // The first client's reader ending doesn't drop the second.
-        clients.left(one);
-        clients.send(b"hello\n");
+        clients.left_peer(Peer::Primary(one));
+        clients.send_to(None, b"hello\n");
         let mut line = [0u8; 6];
         second_peer.read_exact(&mut line).unwrap();
         assert_eq!(&line, b"hello\n");
-        clients.left(one + 1);
+        clients.left_peer(Peer::Primary(one + 1));
         assert!(clients.absent_for().is_some());
+    }
+
+    #[test]
+    fn terminal_lane_belongs_to_the_current_primary_and_has_its_own_writes() {
+        let clients = Clients::new();
+        let (primary, _primary_peer) = UnixStream::pair().unwrap();
+        let generation = clients.admit(primary).unwrap();
+        let token = clients.terminal_token(generation).unwrap();
+        let (unknown, _unknown_peer) = UnixStream::pair().unwrap();
+        assert!(clients.admit_terminal(unknown, "wrong token").is_none());
+        let (terminal, mut terminal_peer) = UnixStream::pair().unwrap();
+        let lane = clients.admit_terminal(terminal, &token).unwrap();
+        let (duplicate, _duplicate_peer) = UnixStream::pair().unwrap();
+        assert!(clients.admit_terminal(duplicate, &token).is_none());
+        clients.send_to(Some(lane), b"output\n");
+        let mut line = [0; 7];
+        terminal_peer.read_exact(&mut line).unwrap();
+        assert_eq!(&line, b"output\n");
+
+        let (replacement, _replacement_peer) = UnixStream::pair().unwrap();
+        let next = clients.admit(replacement).unwrap();
+        assert_eq!(terminal_peer.read(&mut [0]).unwrap(), 0);
+        assert!(!clients.current(lane));
+        assert!(clients.current(Peer::Primary(next)));
+        assert!(clients.terminal_token(generation).is_none());
+        let (late, _late_peer) = UnixStream::pair().unwrap();
+        assert!(clients.admit_terminal(late, &token).is_none());
+        clients.left_peer(lane);
+        assert!(clients.current(Peer::Primary(next)));
     }
 }

@@ -27,6 +27,7 @@ pub(super) struct Terminals {
 
 struct Waiter {
     request: String,
+    peer: Option<crate::listen::Peer>,
     terminal: String,
     after: i64,
     until: Instant,
@@ -53,15 +54,19 @@ fn default_rows() -> u16 {
 
 impl Server {
     /// A `terminal.*` request: answered now, or (a waited poll) held.
-    pub(super) fn terminal(&mut self, request: &Request) {
-        match self.terminal_request(request) {
-            Ok(Some(result)) => self.reply(Response::new(request.id.clone(), Ok(result))),
+    pub(super) fn terminal(&mut self, request: &Request, peer: Option<crate::listen::Peer>) {
+        match self.terminal_request(request, peer) {
+            Ok(Some(result)) => self.reply(Response::new(request.id.clone(), Ok(result)).to(peer)),
             Ok(None) => {}
-            Err(error) => self.reply(Response::new(request.id.clone(), Err(error))),
+            Err(error) => self.reply(Response::new(request.id.clone(), Err(error)).to(peer)),
         }
     }
 
-    fn terminal_request(&mut self, request: &Request) -> Result<Option<Value>> {
+    fn terminal_request(
+        &mut self,
+        request: &Request,
+        peer: Option<crate::listen::Peer>,
+    ) -> Result<Option<Value>> {
         if request.version != crate::protocol::VERSION {
             bail!("unsupported protocol version");
         }
@@ -123,6 +128,7 @@ impl Server {
                 }
                 self.terminals.waiters.push(Waiter {
                     request: request.id.clone(),
+                    peer,
                     terminal: p.id,
                     after: p.after,
                     until: Instant::now() + wait,
@@ -211,7 +217,7 @@ impl Server {
         self.terminals.waiters = waiting;
         for waiter in answered {
             let page = self.terminals.shells.page(&waiter.terminal, waiter.after);
-            self.reply(Response::new(waiter.request, page));
+            self.reply(Response::new(waiter.request, page).to(waiter.peer));
         }
     }
 }

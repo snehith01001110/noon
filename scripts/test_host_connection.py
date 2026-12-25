@@ -26,6 +26,8 @@ def run_fixture(fixture, mode=None):
                 if action == 'kill-helper': fixture.kill_helper()
                 elif action == 'change-host-key': fixture.change_key()
                 elif action == 'drop-network': fixture.drop_network()
+                elif action == 'drop-terminal-lane':
+                    fixture.exec('pkill', '-KILL', '-f', '^/home/noon/.noon/runtime/.*/atlas-runtime attach .* --lane terminal$')
                 elif action == 'reboot': fixture.reboot()
                 else: raise RuntimeError('Unknown fixture action')
                 process.stdin.write('done\n'); process.stdin.flush()

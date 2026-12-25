@@ -10,7 +10,7 @@ use std::sync::mpsc::RecvTimeoutError;
 pub(super) fn begin(received: &Result<Message, RecvTimeoutError>) -> Option<String> {
     let message = received.as_ref().ok()?;
     Some(match message {
-        Message::Request(request, sent) => {
+        Message::Request(request, sent, _) => {
             queued(Queued::Request, *sent);
             request.method.clone()
         }
@@ -22,7 +22,7 @@ pub(super) fn begin(received: &Result<Message, RecvTimeoutError>) -> Option<Stri
             }
             .into()
         }
-        Message::Invalid(_) => "invalid request".into(),
+        Message::Invalid(..) => "invalid request".into(),
         Message::Workspace(..) | Message::WorkspaceLocked(_) | Message::WorkspaceWaiting(_) => {
             "workspace preparation".into()
         }

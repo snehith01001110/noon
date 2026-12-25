@@ -413,6 +413,7 @@ def measure_app(args, target, row, tasks):
     config = {
         'ssh_config': str(target.config) if target.config else None, 'host': target.alias, 'data': str(target.local / 'client'),
         'script': target.attach(row.commit_delay), 'compression': row.compression,
+        'terminal_lane': args.terminal_lane,
         'typed': tasks['typed'], 'resized': tasks['agents'][0], 'reopened': tasks['agents'][-1], 'scrolled': tasks['agents'][-1],
         'agents': tasks['agents'],
         'ready': READY, 'keys': args.keys, 'keys_per_second': 8, 'resizes': args.resizes, 'reopens': args.reopens,
@@ -726,6 +727,7 @@ def main():
     parser.add_argument('--reopens', type=int, default=3)
     parser.add_argument('--scroll-frames', type=int, default=300)
     parser.add_argument('--no-bulk', dest='bulk', action='store_false', help="skip plain ssh's echo beside a download")
+    parser.add_argument('--no-terminal-lane', dest='terminal_lane', action='store_false', help='measure the primary channel alone')
     parser.add_argument('--row-timeout', type=float, default=600)
     machine = {'arm64': 'aarch64'}.get(platform.machine(), platform.machine())
     parser.add_argument('--helper', type=Path, default=ROOT / f'Runtime/target/{machine}-unknown-linux-musl/remote/atlas-runtime',

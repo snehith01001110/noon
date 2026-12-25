@@ -8,7 +8,12 @@ use std::{collections::HashSet, fs::File, path::Path, time::Instant};
 
 impl Server {
     pub(super) fn hello(&self) -> Value {
-        json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":crate::capabilities::ALL,"max_sessions":super::MAX_RUNNING,"build":crate::listen::BUILD,"host":crate::listen::host(),"startup_ms":self.startup.timings})
+        let capabilities: Vec<_> = crate::capabilities::ALL
+            .iter()
+            .copied()
+            .filter(|capability| *capability != crate::listen::TERMINAL_LANE)
+            .collect();
+        json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":capabilities,"max_sessions":super::MAX_RUNNING,"build":crate::listen::BUILD,"host":crate::listen::host(),"startup_ms":self.startup.timings})
     }
     pub(super) fn host_snapshot(&mut self) -> Result<Value> {
         let mut snapshot = self.db.snapshot()?;

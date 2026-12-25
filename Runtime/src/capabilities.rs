@@ -68,6 +68,7 @@ pub const ALL: &[&str] = &[
     "mcp_v1",
     // SH1: a runtime that outlives its connection (`serve --listen`, `attach`).
     crate::listen::CAPABILITY,
+    crate::listen::TERMINAL_LANE,
     // SH1: `shutdown` with `if_idle`; `logs.tail`.
     "shutdown_if_idle_v1",
     "logs_tail_v1",

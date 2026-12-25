@@ -63,6 +63,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     case architectureTaskContextV1 = "architecture_task_context_v1"
     case mcpV1 = "mcp_v1"
     case serveListenV1 = "serve_listen_v1"
+    case terminalLaneV1 = "terminal_lane_v1"
     case shutdownIfIdleV1 = "shutdown_if_idle_v1"
     case logsTailV1 = "logs_tail_v1"
     case agentIdentitiesV1 = "agent_identities_v1"

@@ -229,6 +229,11 @@ master, while an ordinary relay EOF reuses a healthy master. A runtime's `replac
 only an explicit reconnect can take over again. `RuntimeTransport.local`
 keeps the existing child process; `.process` starts a relay, and
 `RuntimeClient.disconnect()` closes it without sending remote shutdown.
+With ST3, a host helper can bind a second channel to the primary connection
+on the same OpenSSH master. Terminal controls and output have their own
+reader, reply queue, and writer. The terminal channel ends with its primary.
+If only the terminal channel closes, the primary keeps serving new terminal
+requests and the application's terminal registry keeps its existing clients.
 Stop Helper sends explicit shutdown and disables reconnect first. SH8's automatic
 update sends only negotiated `shutdown {if_idle:true}` after the task and
 terminal lists are idle, rechecks cancellation and waits for the old relay's
