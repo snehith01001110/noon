@@ -4,9 +4,7 @@ What was settled with the maintainer ("the user") and still holds, and what is
 published. Work, questions and findings are
 [GitHub issues](https://github.com/snehith01001110/noon/issues) (AGENTS.md, "Issues"),
 finished work is in `git log`, and what we accept for now is in
-[KNOWN_LIMITS.md](KNOWN_LIMITS.md). Replace what changes; don't append history. Until
-December 24, 2026 all of this was `docs/WORKTABLE.md` and `docs/FOLLOW_UPS.md`:
-`git show 00af3c92:docs/<name>.md`, which also has the finished sprints' files.
+[KNOWN_LIMITS.md](KNOWN_LIMITS.md). Replace what changes; don't append history.
 
 ## Release scope
 
