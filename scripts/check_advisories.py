@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from check_dependencies import INVENTORY, LOCK_FOLDERS, ROOT, tool_problems
 
 REGISTRY = 'registry+https://github.com/rust-lang/crates.io-index'
+STABLE_RELEASE = r'v?(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}'
 ADVISORY_ROOTS = {
     'migueldeicaza/SwiftTerm': {'swiftterm'},
     'sparkle-project/Sparkle': {'sparkle'},
@@ -170,9 +171,10 @@ def upstream(packages, read):
                 for version in versions.get(package, ()):
                     # Repository advisories give a free-text field. Only infer a
                     # fix from an exact listing of complete release versions.
-                    patched = vulnerability.get('patched_versions') or ''
-                    if re.fullmatch(r'\s*v?\d+\.\d+\.\d+(?:\s*,\s*v?\d+\.\d+\.\d+)*\s*', patched) and affects(version, patched):
-                        continue
+                    fixes = [item.strip() for item in (vulnerability.get('patched_versions') or '').split(',')]
+                    if all(re.fullmatch(STABLE_RELEASE, item) for item in fixes):
+                        if version.removeprefix('v') in {item.removeprefix('v') for item in fixes}:
+                            continue
                     if affects(version, vulnerability.get('vulnerable_version_range') or '') is not False:
                         yield advisory['ghsa_id'], package, version, advisory['html_url']
 

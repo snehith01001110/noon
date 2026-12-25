@@ -32,12 +32,17 @@ class DependencyChecks(unittest.TestCase):
 
         advisories = [report('single', '1.2.3'), report('list', '1.3.0, v1.2.3'),
                       report('earlier', '1.2.2'), report('partial', '1.2'),
-                      report('conditional', '1.2.3 (with mitigation)'), report('all', '*')]
+                      report('conditional', '1.2.3 (with mitigation)'), report('all', '*'),
+                      report('leading-zero', '1.02.3'), report('unicode', '\uff11.\uff12.\uff13'),
+                      report('mixed', '1.2.3, 1.03.0')]
         with (patch('check_advisories.ADVISORY_ROOTS', {'example/sample': {'sample'}, 'n0-computer/iroh': set()}),
-              patch('check_advisories.upstream_versions', return_value={'sample': {'1.2.3'}}),
+              patch('check_advisories.upstream_versions', return_value={'sample': {'1.2.3', '1.2.3-rc.1'}}),
               patch('check_advisories.repository_advisories', return_value=advisories)):
-            self.assertEqual([identifier for identifier, *_ in upstream([], None)],
-                             ['earlier', 'partial', 'conditional', 'all'])
+            findings = list(upstream([], None))
+            self.assertEqual([identifier for identifier, _, version, _ in findings if version == '1.2.3'],
+                             ['earlier', 'partial', 'conditional', 'all', 'leading-zero', 'unicode', 'mixed'])
+            self.assertEqual([identifier for identifier, _, version, _ in findings if version == '1.2.3-rc.1'],
+                             [item['ghsa_id'] for item in advisories])
 
     def test_exceptions_require_an_exact_version_reason_and_expiry(self):
         item = {'id': 'ADVISORY-TEST', 'name': 'sample', 'version': '1.2.3',
