@@ -1,5 +1,5 @@
 # SH0: the runtime suites that pass on Linux (measured November 9 on Ubuntu
-# 24.04, Git 2.43, as root; the Linux tier runs them). skips.txt names those
+# 24.04, Git 2.43, as root; the Linux tier now runs as an ordinary user). skips.txt names those
 # that can't yet, and why. Add a suite once it passes there.
 test_listen.py
 test_output_wait.py
@@ -13,6 +13,7 @@ test_files.py
 test_files_locate.py
 test_repository_identity.py
 test_operation_lock.py
+test_integration.py
 test_workspace_ownership.py
 test_workspace_inspection.py
 test_workspace_reconciliation.py
@@ -34,6 +35,8 @@ test_runtime_log.py
 test_task_context.py
 test_workspace_cleanup_commit.py
 test_workspace_cleanup_finish.py
+test_workspace_cleanup_preview.py
+test_workspace_cleanup_full.py
 test_repository_renumbering.py
 test_private_tmp.py
 test_graph.py

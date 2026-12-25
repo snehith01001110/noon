@@ -24,6 +24,14 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get('ATLAS_RUNTIME', ROOT / 'Runtime/target/debug/atlas-runtime'))
 
+def process_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    status = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(status) and not status.startswith('Z')
+
 def left_to_the_mac(why):
     """A test GitHub's slow runners can't time (verify.sh, ATLAS_VERIFY_KEEP_GOING):
     skipped there and named on the run's page. The release Mac always runs it."""

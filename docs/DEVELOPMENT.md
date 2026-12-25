@@ -90,14 +90,16 @@ tiers (P0.10), `scripts/verify.sh [static|fast|runtime|app|full|linux|remote]`:
   a Mac, from `scripts/linux/Dockerfile`, with Docker, Podman or Apple's
   `container`): fmt, Clippy, tests and build, the suites listed in
   `scripts/linux/suites.txt` (those in `scripts/linux/skips.txt` can't pass
-  there, each with its reason), and the static host runtime. Logs in
-  `build/Linux/`. `fast` also checks the Linux target when cargo-zigbuild
-  is installed.
+  there, each with its reason), and the static host runtime. The tier runs
+  as an ordinary user so its read-only folder checks exercise file permissions.
+  `scripts/linux/run.sh --container` selects the same setup on a Linux machine.
+  Logs are in `build/Linux/`. `fast` also checks the Linux target when
+  cargo-zigbuild is installed.
 - `remote` (SH1–SH2): `test_listen.py` (a runtime that outlives its
   client) and `test_remote_host.py` (the helper installed and attached
   through real OpenSSH and a disposable sshd, `scripts/ssh_fixture.py`;
-  needs `build/remote` and Linux as root with `openssh-server`, so on a Mac
-  run it inside the Linux tier's container).
+  needs `build/remote` and Linux as root with `openssh-server`. On a Mac,
+  run the `remote` tier in the Linux image with `--user root`).
 - `app`: the layout helper, the Core and Terminal Swift tests and the
   harness scripts, including `render_screens.sh --check` (below). The
   harnesses get AtlasCore and SwiftTerm from `scripts/harness_modules.sh`,

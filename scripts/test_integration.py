@@ -1060,11 +1060,10 @@ for _ in range(24):
         with sqlite3.connect(self.directory/'atlas.sqlite3') as db:
             git_pid, output_pid = db.execute('SELECT git_pid,output_pid FROM integrations WHERE request_id=?',
                                              (params['request_id'],)).fetchone()
-        alive = lambda pid: subprocess.run(['/bin/ps', '-p', str(pid)], capture_output=True).returncode == 0
         self.client.process.kill()
         self.client.process.wait(timeout=5)
         self.client.close()
-        self.assertTrue(alive(git_pid) and alive(output_pid))
+        self.assertTrue(runtime.process_alive(git_pid) and runtime.process_alive(output_pid))
         moved = self.root/'moved-repo'
         self.repo.rename(moved)
         try:
@@ -1073,7 +1072,7 @@ for _ in range(24):
             time.sleep(1)
             waiting = self.client.call('session.integration.status', {'request_id': params['request_id']})
             self.assertEqual(waiting['state'], 'merging', 'recovery finalized while the journaled Git ran')
-            self.assertTrue(alive(git_pid), 'recovery stopped Git before its deadline')
+            self.assertTrue(runtime.process_alive(git_pid), 'recovery stopped Git before its deadline')
             release.touch()
             row = self.wait_merge(params['request_id'])
             self.assertFalse(self.repo.exists(), 'recovery recreated the moved repository')
@@ -1082,7 +1081,7 @@ for _ in range(24):
                 moved.rename(self.repo)
         self.assertEqual((row['state'], row['reason']), ('unknown', 'repository_missing'), row)
         self.assertIn('HOOK_AFTER_RELEASE', row['output'])
-        self.assertFalse(alive(git_pid) or alive(output_pid))
+        self.assertFalse(runtime.process_alive(git_pid) or runtime.process_alive(output_pid))
         self.assertEqual(list((self.directory/'merges').iterdir()), [])
 
     def test_clean_check_reports_a_dirty_target_worktree_read_only(self):

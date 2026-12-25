@@ -207,7 +207,7 @@ class CleanupPreviewTests(unittest.TestCase):
         self.assertEqual(self.preview(s)['kind'],'ready')
         p.joinpath('model.bin').write_bytes(content)
         self.assertEqual(self.preview(s)['reason'],'workspace_dirty')
-        stored=self.repo/'.git/lfs/objects'/oid[:2]/oid[2:4]/oid;stored.parent.mkdir(parents=True);stored.write_bytes(content)
+        stored=self.repo/'.git/lfs/objects'/oid[:2]/oid[2:4]/oid;stored.parent.mkdir(parents=True,exist_ok=True);stored.write_bytes(content)
         self.assertEqual(self.preview(s)['kind'],'ready')
         self.assertEqual(self.preview(s)['kind'],'ready')  # from the digest cache
         p.joinpath('model.bin').write_bytes(content[:-1]+b'!')

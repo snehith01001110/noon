@@ -9,13 +9,7 @@ from pathlib import Path
 import test_runtime as runtime
 
 
-def alive(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    out = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()
-    return bool(out) and not out.startswith('Z')
+alive = runtime.process_alive
 
 
 class StopTreeTests(unittest.TestCase):
