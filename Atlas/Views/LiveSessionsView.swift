@@ -231,7 +231,8 @@ struct RemoveAtlasDataView: View {
         removalNotes.append(contentsOf: outcome.notes)
         guard outcome.failed.isEmpty else {
             refresh()
-            problem = FinishedTasksText.outcome(deleted: outcome.deleted.count, bytes: outcome.bytes, failed: outcome.failed)
+            let summary = FinishedTasksText.outcome(deleted: outcome.deleted.count, bytes: outcome.bytes, failed: outcome.failed)
+            problem = ([summary].compactMap { $0 } + removalNotes).joined(separator: "\n\n")
             return
         }
         do {
