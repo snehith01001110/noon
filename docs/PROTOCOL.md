@@ -914,7 +914,7 @@ The journal retains at most 4,096 records and 8 MiB of serialized record content
 
 The native client admits one activity request independently of the two repository-inspection slots, retains at most 512 observations / 2 MiB serialized content, and validates cursor binding, recovery flags and strictly increasing order (holes allowed) before publication. An activity timeout is advisory: it fails that read while retaining the runtime connection and wire slot. Further activity requests are refused until the original response arrives; its late payload is discarded, then polling resumes from the unchanged cursor. The retained slot counts toward the existing global 32-request limit. Other control/lifecycle timeout behavior is unchanged. Invalid stored stream identity or retention metadata fails with a bounded error while preserving history.
 
-Gaps/reset discard outdated history and request a fresh authoritative snapshot followed by bounded workspace review. Snapshot recovery tokens cannot swallow a newer gap while a snapshot is in flight. Up to 16 review refreshes and one selected diff retain pending admission when the inspection queue is full; the scheduler retries as capacity returns. Attribution requires exact current session/project ownership and complete, current, unambiguous graph membership; unmatched/deleted/stale files remain workspace observations. Reattribution after grouping changes does not change graph positions, edges or session lifecycle. This foundation exposes status/error/recovery data to later attached workspace cards; it does not yet add provider file badges or Git operation UI.
+Gaps/reset discard outdated history and request a fresh authoritative snapshot followed by bounded workspace review. Snapshot recovery tokens cannot swallow a newer gap while a snapshot is in flight. Up to 16 review refreshes and one selected diff retain pending admission when the inspection queue is full; the scheduler retries as capacity returns. Attribution requires exact current session/project ownership and complete, current, unambiguous map membership; unmatched/deleted/stale files remain workspace observations. Reattribution after grouping changes does not change map positions, edges or session lifecycle. This foundation exposes status/error/recovery data to later attached workspace cards; it does not yet add provider file badges or Git operation UI.
 
 ## Import resolvers
 
@@ -953,9 +953,9 @@ Discovery uses Git's tracked/non-ignored inventory: nested package manifest loca
 
 Large flat Python packages additionally expose explicitly labeled **module filename families**: a folder with `__init__.py`, at least 12 direct non-initializer `.py` files, and at least two prefixes repeated in two or more files. ASCII Python identifier stems share their first underscore-delimited component (`catalog.py` and `catalog_pipeline.py`; `media_discovery.py` and `media_storage.py`). Private/dunder stems, `test`/`tests` prefixes and unsupported filename spellings retain folder grouping. Each family has a name such as `media modules`. Its stable identity is `module-family:<project UUID>:<unpadded base64url of raw parent/prefix bytes>`, distinct from real directory IDs even when names coincide. Matching applies only to direct Python files; docs, sibling directories and unmatched modules remain in their folder areas. The names label a filename heuristic, not an inferred architectural responsibility. Adding or removing files can cross the thresholds; IDs of surviving groups remain stable.
 
-Discovery is bounded by 128 path components, 16 MiB of path bytes, 16,384
-source-folder prefixes and 8 MiB of prefix bytes; past one, the map stops at a
-shallower folder (P0.12, "The systems map"). The longest folder boundary wins. No
+Discovery is bounded by 128 path components, 16,384 source-folder prefixes and
+8 MiB of prefix bytes; past one, the map stops at a shallower folder (P0.12, "The
+systems map"). The longest folder boundary wins. No
 manifest code, AI, repository script, package manager or build runs for grouping.
 
 Areas and roles a user edited in versions before the systems map stay in the

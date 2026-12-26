@@ -27,7 +27,7 @@ HELPERS = {
 WINDOW = {"ContentView": {"WorkspaceModel", "WorkbenchModel"}}
 # The window's references to models it doesn't observe: each runs only in an action.
 WINDOW_ACTIONS = ["store.inspections.goToFileAvailable, !showGoToFile", "store.inspections.goToFile.open(",
-                  "store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id)"]
+                  "store.inspections.refreshArchitecture(projectID: id)"]
 
 
 def structs(source):

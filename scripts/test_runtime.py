@@ -252,6 +252,18 @@ class RuntimeTests(unittest.TestCase):
             for chunk in page['chunks']:
                 chunks.append(base64.b64decode(chunk['data'])); after=chunk['seq']
         return b''.join(chunks)
+    def test_a_start_removes_the_old_graph_cache_and_never_follows_a_link(self):
+        # #52: derived data versions before 0.8.0 kept; a restart is where an update meets it.
+        cache, outside = self.directory / 'graph-cache-v1', self.root / 'outside'
+        cache.mkdir(); (cache / 'project.json').write_text('derived')
+        outside.mkdir(); (outside / 'kept').write_text('mine')
+        for linked in (False, True):
+            self.client.close()
+            if linked: cache.symlink_to(outside)
+            self.client = Client(self.directory)
+            self.assertEqual([p['id'] for p in self.client.call('snapshot')['projects']], [self.project])
+            self.assertFalse(os.path.lexists(cache))
+        self.assertEqual((outside / 'kept').read_text(), 'mine')
     def test_tools_check_reports_git_and_the_same_agents(self):
         self.assertIn('tools_check_v1', self.client.call('hello')['capabilities'])
         tools = self.client.call('tools.check')

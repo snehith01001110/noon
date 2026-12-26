@@ -67,5 +67,4 @@ private func tmutil(_ url: URL) throws -> String {
     #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == outside.path)
     #expect(try Data(contentsOf: file) == Data("not a folder".utf8))
     #expect(excluded(data.appendingPathComponent("workspaces", isDirectory: true)))
-    #expect(excluded(data.appendingPathComponent("architecture-geometry-v1", isDirectory: true)))
 }
