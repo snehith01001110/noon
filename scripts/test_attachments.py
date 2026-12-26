@@ -302,6 +302,13 @@ class AttachmentTests(unittest.TestCase):
                 self.assertEqual(resumed[at:-2], rules)
                 self.assertEqual(resumed[-2], '--resume')
                 self.finish(task)
+                # The agent put a link in the folder's place: no rule for where it leads.
+                self.folder(task).rename(self.folder(task).with_name('moved'))
+                self.folder(task).symlink_to(self.root)
+                self.client.call('session.resume', {'id': task})
+                swapped = self.argv(task, 3)
+                self.assertFalse([a for a in swapped if a.startswith('Read(')], swapped)
+                self.finish(task)
 
     def test_codex_gets_images_as_images_and_every_path(self):
         fake = self.fake_provider()

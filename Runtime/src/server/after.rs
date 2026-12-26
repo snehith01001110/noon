@@ -87,11 +87,13 @@ impl Server {
                 self.start_or_keep(id, record)
             }
             "session.after.cancel" => {
-                let id = params["id"].as_str().context("id is required")?;
+                let id =
+                    crate::ids::Uuid::parse_str(params["id"].as_str().context("id is required")?)?
+                        .to_string();
                 self.db
                     .0
                     .execute("DELETE FROM metadata WHERE key=?1", [format!("{KEY}{id}")])?;
-                self.forget_attachments(id)?;
+                self.forget_attachments(&id)?;
                 Ok(json!({"cancelled": id}))
             }
             other => bail!("unknown method {other}"),

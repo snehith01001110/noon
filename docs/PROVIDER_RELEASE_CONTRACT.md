@@ -330,7 +330,8 @@ stored on the record. Nothing is added on Resume.
   again for where that link leads (a rule is matched against both: probed on
   2.1.358), beside `mcp__noon__*` in the one option, on a start and on Resume,
   which doesn't restore it. A folder whose path holds a character that means
-  something in a rule gets none: Claude Code asks. Never `--add-dir` (the folder
+  something in a rule, or one the agent replaced by a link, gets none: Claude
+  Code asks. Never `--add-dir` (the folder
   would be writable by the mode) or `@path` (not with a space, not documented
   for the first prompt).
 - **Codex** gets each image as `--image=<path>` before `--`, which attaches it to
