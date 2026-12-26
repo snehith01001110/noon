@@ -245,6 +245,7 @@ class CleanupPreviewTests(unittest.TestCase):
     def block_previews(self, sessions):
         config=self.repo/'.git/config';held=config.with_name('config-preview-fixture-held');config.rename(held);os.mkfifo(config)
         try:
+            self.blocked_since=time.monotonic()  # each blocked Git's own 5 s limit starts after this
             for index,s in enumerate(sessions):self.request(self.client.process,'blocked-preview-'+str(index),'session.workspace.cleanup.preview',{'id':s['id'],'target_ref':'refs/heads/main'})
             deadline=time.monotonic()+20;children=[]
             while time.monotonic()<deadline:
@@ -306,9 +307,17 @@ class CleanupPreviewTests(unittest.TestCase):
         for s in [a,b]:self.assertEqual(self.preview(s)['kind'],'ready')
 
     def test_shutdown_cancels_two_owned_preview_git_groups_and_retains_histories(self):
-        a=self.ended('printf SHUTDOWN_PREVIEW_A');b=self.ended('printf SHUTDOWN_PREVIEW_B');before=self.protected();blocked=self.block_previews([a,b])
+        a=self.ended('printf SHUTDOWN_PREVIEW_A');b=self.ended('printf SHUTDOWN_PREVIEW_B');before=self.protected()
+        for attempt in range(5):
+            blocked=self.block_previews([a,b])
+            if time.monotonic()-self.blocked_since<3:break
+            # A slow Mac: too little is left of the Gits' own 5 s to tell a cancellation from it.
+            self.unblock(blocked);replies={}
+            for index in range(2):self.raw_reply('blocked-preview-'+str(index),replies)
+        else:self.fail('two previews were never blocked within 3 s')
         try:
-            self.request(self.client.process,'shutdown-preview','shutdown');self.assertEqual(self.client.process.wait(timeout=15),0,'not the 30 s a blocked preview has');self.assert_gone(blocked[2])
+            self.request(self.client.process,'shutdown-preview','shutdown');self.assertEqual(self.client.process.wait(timeout=15),0)
+            self.assertLess(time.monotonic()-self.blocked_since,5,'cancelled, not left to their own limit');self.assert_gone(blocked[2])
         finally:self.unblock(blocked)
         self.assertEqual(self.protected(),before);self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         for s in [a,b]:self.assertEqual(self.state(s['id']),s);self.assertEqual(self.preview(s)['kind'],'ready')
