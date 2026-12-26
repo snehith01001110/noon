@@ -21,6 +21,8 @@ where each version's SHA-256 checksum is listed. Support:
 - **Folder setup gives clearer Git guidance.** Noon identifies repositories
   inside the folder and explains when a leftover `.git` entry or a repository
   without a first commit needs attention.
+- **The task box remembers its project** after you reopen Noon, with the model
+  and effort saved for it.
 
 ## 0.7.0 release notes
 
