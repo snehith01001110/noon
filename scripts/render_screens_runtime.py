@@ -31,6 +31,10 @@ for project, folder in fixture.get('_maps', {}).items():
     maps[project] = {'publication': publication, 'files': json.loads((dump / 'files.json').read_text()),
                      'summary': json.loads((dump / 'summary.json').read_text()),
                      'file_edges': json.loads((dump / 'file_edges.json').read_text()) if (dump / 'file_edges.json').exists() else None}
+if '--layout-fixture' in sys.argv[3:]:
+    start = sys.argv.index('--layout-fixture', 3) + 1
+    project, publication_path = sys.argv[start:start + 2]
+    maps[project]['publication'] = json.loads(Path(publication_path).read_text())
 
 
 def map_answer(method, params):
