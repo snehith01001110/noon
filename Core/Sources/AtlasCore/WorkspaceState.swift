@@ -166,7 +166,12 @@ public struct WorkspaceState: Equatable, Sendable {
         case .computer: nil
         }
     }
+    /// One row is selected in the whole Explorer: selecting it leaves the other roots' without.
     public mutating func setSelectedPath(_ fileID: String?, root: FilesRoot) {
+        if fileID != nil {
+            if selectedPathBySessionID.keys.contains(where: { .session($0) != root }) { selectedPathBySessionID = selectedPathBySessionID.filter { .session($0.key) == root } }
+            if selectedPathByProjectID.keys.contains(where: { .project($0) != root }) { selectedPathByProjectID = selectedPathByProjectID.filter { .project($0.key) == root } }
+        }
         switch root {
         case .session(let id): if selectedPathBySessionID[id] != fileID { selectedPathBySessionID[id] = fileID }
         case .project(let id): if selectedPathByProjectID[id] != fileID { selectedPathByProjectID[id] = fileID }

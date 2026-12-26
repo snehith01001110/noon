@@ -1086,7 +1086,7 @@ private actor DiskFixture: InspectionLoading, DocumentFileIO {
     @MainActor static func main() async {
         _ = NSApplication.shared
         do {
-            try tabBar()
+            try tabBar(); try await tabDragging(); try explorerFollows(); try await explorerScrolls()
             try await reads(); try await outsideProjects()
             try await budget()
             try mapRequests()

@@ -427,7 +427,8 @@ without hooks can report process exits, but not response completion or input.
   (Map is always the first tab). A tab updates by itself while an agent
   edits its file. ⌘W closes the tab (on the map it closes the window);
   ⇧⌘] and ⇧⌘[ (or ⌃Tab and ⌃⇧Tab) move between tabs, and a middle click
-  closes one. Files with the same name show the folder that tells them
+  closes one. Drag a tab along the bar to put it in another place (Map stays
+  first); the order is kept. Files with the same name show the folder that tells them
   apart; point at a tab for its full path and task or project. Open tabs
   come back when you open Noon again.
 - **Split editor:** ⌘\ (View → Split Editor, or a tab's menu) shows the tab a
@@ -453,7 +454,9 @@ without hooks can report process exits, but not response completion or input.
   by themselves while agents work. The filter at the top finds loaded files
   by name; each section's ⋯ menu has Show Ignored Files, Refresh and
   Collapse All. The arrow keys move through the list; Return opens the
-  file. Folders you open come back when you open Noon again.
+  file. While the Explorer shows, it follows the file you are looking at: its
+  folders open, its row is highlighted, and the list scrolls to it when it is out
+  of sight. Folders you open come back when you open Noon again.
 - **Reveal in Explorer** shows a file in the Explorer, its folders opened:
   right-click a changed file in Changes or a tab, use the ⋯ menu at the
   end of a file's path, click a folder in that path, the icon beside a file in an agent's hover

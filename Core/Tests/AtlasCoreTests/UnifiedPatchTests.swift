@@ -159,7 +159,12 @@ index 1111111..2222222 100644
     var state = WorkspaceState()
     state.setSelectedPath("YQ==", root: .session("s"))
     state.setSelectedPath("Yg==", root: .project("s"))
-    #expect(state.selectedPath(.session("s")) == "YQ==" && state.selectedPath(.project("s")) == "Yg==")
+    // One row is selected in the whole Explorer.
+    #expect(state.selectedPath(.session("s")) == nil && state.selectedPath(.project("s")) == "Yg==")
+    state.setSelectedPath("YQ==", root: .session("s")); state.setSelectedPath(nil, root: .project("s"))
+    #expect(state.selectedPath(.session("s")) == "YQ==" && state.selectedPath(.project("s")) == nil)
+    state.setSelectedPath("Yg==", root: .session("t"))
+    #expect(state.selectedPathBySessionID == ["t": "Yg=="])
     // The Explorer's folders (WB2) are the workbench's, per root, in the same way.
     var workbench = WorkbenchState()
     workbench.setExpanded("c3Jj", expanded: true, root: .project("s"))
