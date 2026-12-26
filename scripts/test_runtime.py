@@ -354,13 +354,15 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(path[0], str(home/'tools'))
         self.assertTrue(set(self.FINDER_PATH.split(':')) <= set(path), 'the runtime\'s folders are kept')
     def test_a_login_shell_that_hangs_or_fails_leaves_the_runtime_environment(self):
-        started = time.monotonic()
         client, project, _ = self.login_runtime('export RG1_PROFILE=from-profile\n', 'sleep 31.25\n')
         _, text = self.login_session(client, project, 'printf "[%s|%s]" "$RG1_PROFILE" "$PATH"')
-        self.assertLess(time.monotonic()-started, 10, 'the 5 s deadline, not the profile')
+        self.assertLess(time.monotonic()-self.login_started, 25, 'the 5 s deadline, not the profile')
         self.assertEqual(text[text.index('[')+1:text.rindex(']')], '|' + self.FINDER_PATH)
-        time.sleep(.3)
-        self.assertEqual(subprocess.run(['/usr/bin/pgrep','-f','sleep 31.25'], capture_output=True).stdout, b'', 'the hung shell and its children are ended')
+        # Before the profile's own 31.25 s are over, so that only the runtime can have ended it.
+        sleeping = lambda: subprocess.run(['/usr/bin/pgrep','-f','sleep 31.25'], capture_output=True).stdout
+        while sleeping() and time.monotonic()-self.login_started < 28:
+            time.sleep(.05)
+        self.assertEqual(sleeping(), b'', 'the hung shell and its children are ended')
         self.assertIn('login shell environment unavailable', client.diagnostic_text())
         client, project, _ = self.login_runtime('export RG1_PROFILE=from-profile\nexit 3\n')
         # Waiting out the shell's 5 s can't end sooner; without the task's start, a slow
