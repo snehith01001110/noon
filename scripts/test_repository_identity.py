@@ -2,6 +2,7 @@
 """A12: historical identity, refusal before side effects, and journal compatibility.
 Only disposable repositories/private runtimes; fake providers record every invocation.
 """
+import ctypes
 import fcntl
 import json
 import os
@@ -10,6 +11,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
+import threading
 import time
 import unittest
 import uuid
@@ -74,6 +76,18 @@ class RepositoryIdentityTests(unittest.TestCase):
         retained = self.root/'retained-original'
         self.repo.rename(retained)
         shutil.copytree(retained, self.repo, symlinks=True)
+        return retained
+
+    def replace_at_once(self):
+        """`replace` for a process that is looking: the folder is never missing."""
+        retained = self.root/'retained-original'
+        shutil.copytree(self.repo, retained, symlinks=True)
+        libc, here, there = ctypes.CDLL(None, use_errno=True), os.fsencode(self.repo), os.fsencode(retained)
+        if sys.platform == 'darwin':
+            failed = libc.renamex_np(here, there, 2)  # RENAME_SWAP
+        else:
+            failed = libc.renameat2(-100, here, -100, there, 2)  # AT_FDCWD, RENAME_EXCHANGE
+        if failed: raise OSError(ctypes.get_errno(), 'swapping the folders')
         return retained
 
     def fingerprint(self, root=None):
@@ -452,26 +466,38 @@ class RepositoryIdentityTests(unittest.TestCase):
 
     def test_worker_rechecks_under_lock_after_registered_root_moves(self):
         repository = json.loads(self.binding())
-        lock_path = self.repo/'.git'/'atlas-operation.lock'
-        with lock_path.open('a+b') as lock:
+        session = str(uuid.uuid4())
+        data = self.directory.resolve()
+        target, about = data/'workspaces'/session, data.stat()
+        # The request the runtime sends (`prepare` in server/start.rs), its record included:
+        # the worker checks that before it waits.
+        owner = dict(version=1, session_id=session, project_id=self.project, root=repository['root'],
+                     common=repository['common'], path=str(target), branch=f'atlas/{session}',
+                     data=dict(path=str(data), device=about.st_dev, inode=about.st_ino))
+        request = dict(repo=repository['root']['path'], workspace=str(target), branch=owner['branch'],
+                       repository_identity=repository, atlas_owner_intent=owner)
+        with (self.repo/'.git'/'atlas-operation.lock').open('a+b') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            target = self.directory/'workspaces'/str(uuid.uuid4())
-            request = dict(repo=str(self.repo), workspace=str(target), branch='atlas/identity-worker', repository_identity=repository)
             worker = subprocess.Popen([str(runtime.BINARY),'workspace-create'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            overdue = threading.Timer(30, worker.kill)
+            overdue.start()
             try:
-                worker.stdin.write(json.dumps(request).encode()+b'\n'); worker.stdin.flush(); worker.stdin.close(); worker.stdin=None
-                time.sleep(.3)
-                self.assertIsNone(worker.poll())
-                retained = self.replace()
+                worker.stdin.write(json.dumps(request).encode()+b'\n'); worker.stdin.close(); worker.stdin=None
+                said = worker.stdout.readline()
+                self.assertEqual(said, b'{"waiting":true}\n', said or worker.stderr.read())
+                retained = self.replace_at_once()
                 replacement_before = self.fingerprint()
                 fcntl.flock(lock, fcntl.LOCK_UN)
-                out, err = worker.communicate(timeout=12)
-                self.assertNotEqual(worker.returncode, 0, (out,err))
+                out, err = worker.communicate()
+                self.assertEqual((worker.returncode, out), (1, b''), err)
+                self.assertIn(b'Repository identity changed at', err)
                 self.assertFalse(target.exists())
                 self.assertEqual(self.fingerprint(), replacement_before)
                 self.assertEqual(self.run_git(retained,'status','--porcelain'), b'')
             finally:
-                if worker.poll() is None: worker.kill(); worker.wait()
+                overdue.cancel()
+                if worker.poll() is None: worker.kill()
+                worker.communicate()
 
 
 if __name__ == '__main__':
