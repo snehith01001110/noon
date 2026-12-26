@@ -230,8 +230,11 @@ class RealAgentTests(unittest.TestCase):
             'title': 'Name the one colour that fills the attached picture, and the phrase in the attached note. Change no file. '
                      'Answer with one line of the form colour=COLOUR;phrase=PHRASE'}, timeout=60)
         agent = Agent(self, record, label)
-        answer = re.compile(rf'colou?r=(pure|bright)?red;phrase={phrase}', re.I)
-        done = agent.run(lambda s: answer.search(flat(agent.raw)) and s.get('agent_state') == 'review', prompts, 150)
+        # Apart: a redraw can put other words between them. Neither is in the prompt.
+        def answered():
+            said = flat(agent.raw)
+            return re.search(r'colou?r=(pure|bright)?red', said, re.I) and phrase in said
+        done = agent.run(lambda s: answered() and s.get('agent_state') == 'review', prompts, 100)
         agent.save(label)
         self.assertIsNotNone(done, f'no answer with both: {agent.states}\n{agent.screen()[-2000:]}')
         self.assertNotRegex(flat(agent.raw), r'(?i)Doyouwantto|Wouldyouliketorun|Allowreading')
@@ -393,7 +396,7 @@ class RealAgentTests(unittest.TestCase):
         dialogs only for what the test asked: a file or command matching
         `expected` (in default mode Enter would approve anything)."""
         return [
-            (r'Itrustthisfolder', ['\x1b[B', '\r'], 'trust'),
+            (r'Itrustthis(folder|repository)', ['\x1b[B', '\r'], 'trust'),
             # The dialog's own body: the command under "Bash command" (the
             # user's prompt line above names it too).
             (rf'Doyouwantto(create|makethiseditto|overwrite){expected}|Bashcommand[^?]{{0,200}}{expected}[^?]{{0,300}}Doyouwanttoproceed\?',
