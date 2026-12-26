@@ -160,6 +160,7 @@ require('../lib/exact.js'); module.exports = {};
         self.assertEqual(graph['edges'][0]['evidence_count'], 50000)
         self.assertEqual(len(self.records(graph)), 50000)
 
+    @test_runtime.left_to_the_mac("20,800 imports must fill 32 MiB of evidence inside Noon's own 3 s limit")
     def test_evidence_memory_budget_is_partial(self):
         relative = '/'.join(str(n)+'x'*150 for n in range(4))+'/target.js'
         self.write('src/lib/'+relative, 'export const x = 1;')

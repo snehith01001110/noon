@@ -4,7 +4,7 @@ name: Relays
 # See deploy/relay/README.md, "Noon's production pair".
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '43 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
