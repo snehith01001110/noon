@@ -6,8 +6,6 @@ on:
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
-  push:
-    branches: ['atlas/82418146-*']
 permissions:
   contents: read
 jobs:
