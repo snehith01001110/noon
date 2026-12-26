@@ -485,12 +485,16 @@ class RepositoryIdentityTests(unittest.TestCase):
                 worker.stdin.write(json.dumps(request).encode()+b'\n'); worker.stdin.close(); worker.stdin=None
                 said = worker.stdout.readline()
                 self.assertEqual(said, b'{"waiting":true}\n', said or worker.stderr.read())
+                # It looks at the folder once more, then tries the lock again and again, saying
+                # nothing: a second puts the swap among those tries (on a slow computer it can
+                # meet that first look, which refuses too).
+                time.sleep(1)
                 retained = self.replace_at_once()
                 replacement_before = self.fingerprint()
                 fcntl.flock(lock, fcntl.LOCK_UN)
                 out, err = worker.communicate()
                 self.assertEqual((worker.returncode, out), (1, b''), err)
-                self.assertIn(b'Repository identity changed at', err)
+                self.assertIn(b'identity changed', err)  # worded by whichever check saw it
                 self.assertFalse(target.exists())
                 self.assertEqual(self.fingerprint(), replacement_before)
                 self.assertEqual(self.run_git(retained,'status','--porcelain'), b'')
