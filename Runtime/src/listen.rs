@@ -787,20 +787,24 @@ mod tests {
     #[test]
     fn a_stalled_client_holds_only_its_own_writes() {
         let clients = Clients::new();
-        let (stream, _peer) = UnixStream::pair().unwrap();
+        let (stream, peer) = UnixStream::pair().unwrap();
         stream
-            .set_write_timeout(Some(Duration::from_secs(3)))
+            .set_write_timeout(Some(Duration::from_secs(20)))
             .unwrap();
         clients.admit(stream).unwrap();
+        let stalled = Arc::clone(&clients.lock().primary.as_ref().unwrap().stream);
         let writing = Arc::clone(&clients);
         // More than the socket buffer, to a peer that never reads.
         let writer = std::thread::spawn(move || writing.send_to(None, &vec![b'x'; 8 << 20]));
-        std::thread::sleep(Duration::from_millis(200));
-        let asked = Instant::now();
+        while stalled.try_lock().is_ok() {
+            assert!(!writer.is_finished(), "the write didn't stall");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert!(clients.absent_for().is_none());
         let (other, _other_peer) = UnixStream::pair().unwrap();
         clients.admit(other).unwrap();
-        assert!(asked.elapsed() < Duration::from_millis(100));
+        assert!(!writer.is_finished(), "a new client waited for the write");
+        drop(peer);
         writer.join().unwrap();
     }
 

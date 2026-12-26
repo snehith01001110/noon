@@ -174,9 +174,12 @@ mod tests {
             |now, quiet: &dyn Fn() -> bool| sweep(&data, &tasks, &known, now, quiet).unwrap();
         let sweep = |now| sweep_if(now, &|| true);
         assert!(!sweep(now + DAY_MS / 2));
+        // From each sweep, not the start: what is put back or written again is as new as
+        // that, and a busy Mac takes a while between them.
+        let tomorrow = || crate::auto_free::now() + DAY_MS + 5000;
         // While it is judged a second time, a task starts, or somebody writes: it is back.
         let aside = trash(&data).join("checking-target");
-        assert!(!sweep_if(now + DAY_MS + 5000, &|| {
+        assert!(!sweep_if(tomorrow(), &|| {
             !trash(&data).exists() && at.join("target").exists()
         }));
         let write = || {
@@ -191,7 +194,7 @@ mod tests {
             }
             true
         };
-        sweep_if(now + DAY_MS + 5000, &write);
+        sweep_if(tomorrow(), &write);
         assert!(at.join("target/debug/app").exists() && at.join("target/debug/new").exists());
         fs::remove_file(at.join("target/debug/new")).unwrap();
         // A runtime killed there: back at the next start.
@@ -201,7 +204,7 @@ mod tests {
         assert!(at.join("target/debug/app").exists() && !aside.exists());
         crate::workspace_discard::empty_trash(&data);
         fs::write(at.join("suite.log"), "x").unwrap();
-        assert!(sweep(now + DAY_MS + 5000));
+        assert!(sweep(tomorrow()));
         let mut left: Vec<String> = fs::read_dir(&at)
             .unwrap()
             .map(|item| item.unwrap().file_name().into_string().unwrap())

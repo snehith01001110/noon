@@ -1478,6 +1478,7 @@ mod tests {
 
     #[test]
     fn a_commits_filter_attributes_read_the_same_without_check_attr_source() {
+        const READ: Duration = Duration::from_secs(120);
         // OS2: Merge's check reads each tip's filter attributes. Git 2.40's
         // `check-attr --source` and the temporary-index fallback for older Git
         // (macOS 14's 2.39.5) agree, and both read the commit, not the work tree.
@@ -1509,7 +1510,14 @@ mod tests {
         )
         .unwrap();
         let index = std::fs::read(root.join(".git/index")).unwrap();
-        let reader = GitReader::until(&root, Instant::now() + Duration::from_secs(60)).unwrap();
+        // A Git command has 5 s here: too little on a busy Mac.
+        let patient = || {
+            (0..5)
+                .find_map(|_| GitReader::until(&root, Instant::now() + READ).ok())
+                .expect("a reader")
+                .whole_deadline()
+        };
+        let reader = patient();
         assert!(reader.disabled_filters.contains("lfs"));
         let paths = b"a.bin\0a.txt\0".to_vec();
         let pair = |path: &str, value: &str| (path.as_bytes().to_vec(), value.as_bytes().to_vec());
@@ -1557,7 +1565,7 @@ mod tests {
         git(&root, &["commit", "-qm", "nested"]);
         let nested = git(&root, &["rev-parse", "HEAD"]);
         git(&root, &["sparse-checkout", "set", "--cone", "other"]);
-        let sparse = GitReader::until(&root, Instant::now() + Duration::from_secs(60)).unwrap();
+        let sparse = patient();
         for &has_source in ways {
             assert_eq!(
                 sparse

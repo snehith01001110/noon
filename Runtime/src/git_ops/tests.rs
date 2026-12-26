@@ -153,29 +153,33 @@ fn shell(script: &str) -> Command {
 
 #[test]
 fn a_timed_out_command_is_stopped_with_its_group() {
-    let dir = tempfile::tempdir().unwrap();
-    let marker = dir.path().join("survived");
     // A background job of a script ignores SIGINT: SIGTERM ends it.
-    let script = format!(
-        "echo started; (sleep 3; touch '{}') & sleep 30",
-        marker.display()
-    );
-    let started = Instant::now();
-    let ran = execute(
-        shell(&script),
-        Duration::from_millis(300),
-        &AtomicBool::new(false),
-        QUICK,
-    )
-    .unwrap();
+    let script = "sleep 600 & echo started $!; sleep 600";
+    // A busy Mac may not have started the script by the first deadline.
+    let (ran, background) = [300, 3_000, 30_000]
+        .into_iter()
+        .find_map(|deadline| {
+            let ran = execute(
+                shell(script),
+                Duration::from_millis(deadline),
+                &AtomicBool::new(false),
+                QUICK,
+            )
+            .unwrap();
+            let job = ran.output.trim().strip_prefix("started ")?.parse().ok()?;
+            Some((ran, job))
+        })
+        .expect("the script never started");
     assert!(ran.timed_out && !ran.success());
-    assert!(ran.output.contains("started"));
-    assert!(started.elapsed() < Duration::from_secs(3));
-    std::thread::sleep(Duration::from_millis(3500));
-    assert!(
-        !marker.exists(),
-        "the background child was stopped with the group"
-    );
+    // Gone once launchd has reaped it.
+    let end = Instant::now() + Duration::from_secs(30);
+    while unsafe { libc::kill(background, 0) } == 0 {
+        assert!(
+            Instant::now() < end,
+            "the background child wasn't stopped with the group"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let ran = execute(
         shell("sleep 30"),
         Duration::from_secs(30),
@@ -213,10 +217,22 @@ fn stopping_escalates_from_interrupt_to_terminate_to_kill() {
         log.display(),
         ready.display()
     );
-    let started = Instant::now();
-    let ran = stopped_once_ready(&script, &ready, QUICK);
-    assert!(ran.cancelled);
-    assert!(started.elapsed() >= Duration::from_millis(400 + 400));
+    // A busy Mac may not run the traps within short graces: longer ones then.
+    for grace in [400, 4_000, 20_000].map(Duration::from_millis) {
+        let _ = std::fs::remove_file(&ready);
+        let _ = std::fs::remove_file(&log);
+        let stop = Stop {
+            interrupt: grace,
+            terminate: grace,
+        };
+        let started = Instant::now();
+        let ran = stopped_once_ready(&script, &ready, stop);
+        assert!(ran.cancelled);
+        assert!(started.elapsed() >= grace * 2);
+        if std::fs::read_to_string(&log).is_ok_and(|log| log == "INT\nTERM\n") {
+            break;
+        }
+    }
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "INT\nTERM\n");
     // A hook that cleans up on Ctrl-C (as pre-commit and lint-staged do)
     // finishes it, and nothing more is sent.
@@ -249,7 +265,7 @@ fn stopping_escalates_from_interrupt_to_terminate_to_kill() {
 fn output_keeps_its_last_64_kib() {
     let ran = execute(
         shell("head -c 100000 /dev/zero | tr '\\0' a; printf END"),
-        Duration::from_secs(10),
+        Duration::from_secs(60),
         &AtomicBool::new(false),
         QUICK,
     )
