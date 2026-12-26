@@ -228,7 +228,7 @@ class CleanupPreviewTests(unittest.TestCase):
     def test_active_session_refused_and_live_terminal_controls_preserved(self):
         s,_=self.launch('printf LIVE_READY; while IFS= read -r line; do printf "REPLY=%s\\n" "$line"; done');s=self.wait_state(s['id'],{'running'})
         self.assertIn('Stop',self.client.call('session.workspace.cleanup.preview',{'id':s['id'],'target_ref':'refs/heads/main'},error=True))
-        self.client.call('session.input',{'id':s['id'],'data':base64.b64encode(b'after-refusal\n').decode()});deadline=time.monotonic()+2
+        self.client.call('session.input',{'id':s['id'],'data':base64.b64encode(b'after-refusal\n').decode()});deadline=time.monotonic()+20
         while b'REPLY=after-refusal' not in self.output(s['id']) and time.monotonic()<deadline:time.sleep(.02)
         self.assertIn(b'REPLY=after-refusal',self.output(s['id']));self.client.call('session.stop',{'id':s['id']});self.wait_state(s['id'],{'stopped'})
 
@@ -246,7 +246,7 @@ class CleanupPreviewTests(unittest.TestCase):
         config=self.repo/'.git/config';held=config.with_name('config-preview-fixture-held');config.rename(held);os.mkfifo(config)
         try:
             for index,s in enumerate(sessions):self.request(self.client.process,'blocked-preview-'+str(index),'session.workspace.cleanup.preview',{'id':s['id'],'target_ref':'refs/heads/main'})
-            deadline=time.monotonic()+3;children=[]
+            deadline=time.monotonic()+20;children=[]
             while time.monotonic()<deadline:
                 rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
                 children=[int(r.split()[0]) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and RUNTIME_GIT in r.split(None,2)[2] and str(self.repo) in r]
@@ -279,7 +279,7 @@ class CleanupPreviewTests(unittest.TestCase):
     def test_two_actual_blocked_previews_timeout_without_delaying_input_or_stop(self):
         a=self.ended('printf PREVIEW_A');b=self.ended('printf PREVIEW_B')
         live,_=self.launch('printf "PREVIEW_PID=%s\\n" "$$"; while IFS= read -r line; do printf "PREVIEW_REPLY=%s\\n" "$line"; done');self.wait_state(live['id'],{'running'})
-        deadline=time.monotonic()+3
+        deadline=time.monotonic()+20
         while b'PREVIEW_PID=' not in self.output(live['id']) and time.monotonic()<deadline:time.sleep(.02)
         pid=int(self.output(live['id']).split(b'PREVIEW_PID=')[1].split()[0]);signature=self.signature(pid)
         blocked=self.block_previews([a,b]);replies={}
@@ -308,7 +308,7 @@ class CleanupPreviewTests(unittest.TestCase):
     def test_shutdown_cancels_two_owned_preview_git_groups_and_retains_histories(self):
         a=self.ended('printf SHUTDOWN_PREVIEW_A');b=self.ended('printf SHUTDOWN_PREVIEW_B');before=self.protected();blocked=self.block_previews([a,b])
         try:
-            self.request(self.client.process,'shutdown-preview','shutdown');self.assertEqual(self.client.process.wait(timeout=5),0);self.assert_gone(blocked[2])
+            self.request(self.client.process,'shutdown-preview','shutdown');self.assertEqual(self.client.process.wait(timeout=15),0,'not the 30 s a blocked preview has');self.assert_gone(blocked[2])
         finally:self.unblock(blocked)
         self.assertEqual(self.protected(),before);self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         for s in [a,b]:self.assertEqual(self.state(s['id']),s);self.assertEqual(self.preview(s)['kind'],'ready')

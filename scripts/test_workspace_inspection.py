@@ -316,7 +316,10 @@ class WorkspaceInspectionTests(unittest.TestCase):
                         except OSError as error:
                             if error.errno not in [errno.ENXIO,errno.EAGAIN]:raise
                         else:
-                            os.write(fd,saved);os.close(fd)
+                            # The Git that opened it can be gone before the write: the next one reads it.
+                            try:os.write(fd,saved)
+                            except BrokenPipeError:pass
+                            finally:os.close(fd)
                     time.sleep(.002)
             finally:
                 fd=os.open(config,os.O_RDWR|os.O_NONBLOCK);config.unlink();config.write_bytes(saved);os.close(fd)
