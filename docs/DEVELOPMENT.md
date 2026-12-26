@@ -21,8 +21,8 @@ xcodebuild -project atlas.xcodeproj -scheme atlas -configuration Debug \
   -destination 'platform=macOS,arch=arm64' -derivedDataPath build build
 ```
 
-Play (the shared **atlas** scheme) starts Noon without the debugger ("Debug
-executable" is off). Twice, on November 8 and December 23, Noon froze under it: idle
+Play (the shared **atlas** scheme) and **Noon (Release)** start Noon without the
+debugger ("Debug executable" is off). Twice, on November 8 and December 23, Noon froze under it: idle
 worker threads had been suspended and never resumed, and CoreAnimation waited for
 one of them. Nothing in Noon suspends threads, and Xcode's `debugserver` was the only
 program found attached that can; that it did so was not observed. To debug, use
