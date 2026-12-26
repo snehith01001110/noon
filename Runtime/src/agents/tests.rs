@@ -1609,7 +1609,7 @@ fn each_tool_answers_from_the_facts_within_its_bounds() {
     );
     let quiet = text(call(&s, "noon_file", json!({"path": "src/b.ts"})));
     assert!(
-        quiet.starts_with("No other running task changed, touched or depends on src/b.ts yet. 2 other tasks are still running: “Task a” (working), “Task b” (working); this can change at any moment."),
+        quiet.starts_with("No other running task changed, touched or depends on src/b.ts yet.\n2 other tasks are still running: “Task a” (working), “Task b” (working); this can change at any moment."),
         "{quiet}"
     );
     let status = text(call(&s, "noon_status", json!({})));

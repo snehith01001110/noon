@@ -799,7 +799,7 @@ pub fn file(facts: &FileFacts, now: i64, limit: usize) -> String {
         && facts.conflicts.is_empty()
     {
         // AF1: not an all-clear while others still work.
-        let mut line = if facts.gaps.others.is_empty() {
+        lines.push(if facts.gaps.others.is_empty() {
             format!(
                 "No other running task changed, touched or depends on {} yet.",
                 facts.path
@@ -809,7 +809,7 @@ pub fn file(facts: &FileFacts, now: i64, limit: usize) -> String {
                 "Noon knows of no other running task that changed, touched or depends on {}.",
                 facts.path
             )
-        };
+        });
         if !facts.working.is_empty() {
             let shown: Vec<String> = facts
                 .working
@@ -827,13 +827,13 @@ pub fn file(facts: &FileFacts, now: i64, limit: usize) -> String {
                     None => format!("{} ({})", w.task.name, w.state),
                 })
                 .collect();
-            line.push_str(&format!(
-                " {} still running: {}; this can change at any moment.",
+            // A line of its own: a long one gives way, never the answer.
+            lines.push(format!(
+                "{} still running: {}; this can change at any moment.",
                 plural(facts.working.len(), "other task is", "other tasks are"),
                 and_more(&shown, facts.working.len())
             ));
         }
-        lines.push(line);
     }
     for change in &facts.changed_by {
         lines.push(format!(
