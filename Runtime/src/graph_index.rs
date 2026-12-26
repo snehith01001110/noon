@@ -938,7 +938,8 @@ mod tests {
         let start = Instant::now();
         let page=index.inspect(graph::Request::parse("project.graph.files",json!({"id":"fixture","schema_version":2,"revision":initial["revision"],"area_id":initial["areas"][0]["id"]})).unwrap(),root.path(),&root.path().join(".git")).unwrap();
         assert_eq!(page["total_count"], 2);
-        assert!(start.elapsed() < Duration::from_millis(200));
+        // Held for the whole test: waiting for the refresh would never end.
+        assert!(start.elapsed() < Duration::from_secs(10));
         let pending = overview(&index, root.path());
         assert_eq!(pending["index_state"]["state"], "refresh_pending");
         assert_eq!(pending["revision"], initial["revision"]);

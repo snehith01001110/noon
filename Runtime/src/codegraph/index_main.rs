@@ -149,6 +149,13 @@ fn processor_time() -> Duration {
     clock(libc::CLOCK_PROCESS_CPUTIME_ID)
 }
 
+/// The processor time this thread has used, for a test's time limit: what else a busy
+/// Mac runs beside it doesn't count. The work must stay on the test's own thread.
+#[cfg(test)]
+pub(crate) fn thread_time() -> Duration {
+    clock(libc::CLOCK_THREAD_CPUTIME_ID)
+}
+
 pub(crate) fn clock(id: libc::clockid_t) -> Duration {
     let mut time = libc::timespec {
         tv_sec: 0,

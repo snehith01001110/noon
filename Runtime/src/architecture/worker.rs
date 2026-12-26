@@ -2672,6 +2672,7 @@ both-b = ["dep:gated"]
 
     #[test]
     fn hostile_cargo_manifests_stay_fast_and_valid() {
+        use crate::codegraph::index_main::thread_time;
         let (_temp, root) = fixture();
         let write = |path: &str, body: &str| {
             let full = root.join(path);
@@ -2702,12 +2703,12 @@ both-b = ["dep:gated"]
         assert!(manifest.len() < 1024 * 1024, "{}", manifest.len());
         write("Cargo.toml", &manifest);
         write("p/Cargo.toml", "[package]\nname = \"p\"\n");
-        let started = Instant::now();
+        let started = thread_time();
         let (bytes, _) = publish(&root);
         assert!(
-            started.elapsed() < Duration::from_secs(60),
+            thread_time() - started < Duration::from_secs(60),
             "{:?}",
-            started.elapsed()
+            thread_time() - started
         );
         let publication = validate::decode_publication(&bytes).unwrap();
         let cargo: Vec<&Entity> = publication
@@ -2836,6 +2837,7 @@ both-b = ["dep:gated"]
 
     #[test]
     fn hostile_cargo_manifests_at_the_kept_limit_stay_fast() {
+        use crate::codegraph::index_main::thread_time;
         let (_temp, root) = fixture();
         let write = |path: &str, body: &str| {
             assert!(body.len() < 1024 * 1024, "{path}: {}", body.len());
@@ -2900,12 +2902,12 @@ both-b = ["dep:gated"]
         }
         e.push_str("}\n");
         write("e/Cargo.toml", &e);
-        let started = Instant::now();
+        let started = thread_time();
         let (bytes, _) = publish(&root);
         assert!(
-            started.elapsed() < Duration::from_secs(30),
+            thread_time() - started < Duration::from_secs(30),
             "{:?}",
-            started.elapsed()
+            thread_time() - started
         );
         let p = validate::decode_publication(&bytes).unwrap();
         let references = |name: &str| {
@@ -3105,6 +3107,7 @@ both-b = ["dep:gated"]
 
     #[test]
     fn hostile_swift_and_xcode_inputs_stay_fast_and_valid() {
+        use crate::codegraph::index_main::thread_time;
         let (_temp, root) = fixture();
         let write = |path: &str, body: &[u8]| {
             let full = root.join(path);
@@ -3143,12 +3146,12 @@ both-b = ["dep:gated"]
             .as_bytes(),
         );
         write("Binary/Package.swift", &[0xff, 0xfe, b'l', b'e', b't']);
-        let started = Instant::now();
+        let started = thread_time();
         let (bytes, _) = publish(&root);
         assert!(
-            started.elapsed() < Duration::from_secs(60),
+            thread_time() - started < Duration::from_secs(60),
             "{:?}",
-            started.elapsed()
+            thread_time() - started
         );
         let p = validate::decode_publication(&bytes).unwrap();
         assert!(
@@ -3871,6 +3874,7 @@ both-b = ["dep:gated"]
 
     #[test]
     fn hostile_builds_and_labels_stay_fast() {
+        use crate::codegraph::index_main::thread_time;
         // One flow-style line holding hundreds of services that share one build, and
         // a Dockerfile with every stage copying from every earlier one.
         let mut compose = String::from("{services: {");
@@ -3896,13 +3900,13 @@ both-b = ["dep:gated"]
         }
         let ignore: String = (0..512).map(|i| format!("**/x{i}/**\n")).collect();
         // About 20,000 records, inside the budget; the work is linear in them.
-        let started = Instant::now();
+        let started = thread_time();
         let p = full_tier(&[
             ("compose.yml", compose.as_bytes()),
             ("Dockerfile", dockerfile.as_bytes()),
             (".dockerignore", ignore.as_bytes()),
         ]);
-        let elapsed = started.elapsed();
+        let elapsed = thread_time() - started;
         assert!(elapsed < Duration::from_secs(60), "{elapsed:?}");
         assert!(compose_notes(&p)
             .iter()

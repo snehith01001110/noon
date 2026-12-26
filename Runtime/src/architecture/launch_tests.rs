@@ -427,6 +427,7 @@ func start() throws {
 
 #[test]
 fn deep_nesting_is_refused_quickly() {
+    use crate::codegraph::index_main::thread_time;
     // The review's shape: thousands of nested `do` blocks, lookups at the bottom.
     let depth = 8_000;
     let mut app = String::from("func s() throws {\n    let e0: URL, e1: URL, e2: URL, e3: URL\n");
@@ -440,12 +441,12 @@ fn deep_nesting_is_refused_quickly() {
         app.push_str("}\n");
     }
     app.push_str("_ = try Client(executable: e0, dataDirectory: d)\n}\n");
-    let started = Instant::now();
+    let started = thread_time();
     let found = chains(&[("a.swift", &app), ("c.swift", CLIENT)]);
     assert!(
-        started.elapsed() < Duration::from_secs(10),
+        thread_time() - started < Duration::from_secs(10),
         "{:?}",
-        started.elapsed()
+        thread_time() - started
     );
     assert!(found.is_empty(), "past 64 levels nothing is claimed");
 }

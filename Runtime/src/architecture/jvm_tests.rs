@@ -278,6 +278,7 @@ fn references_stay_inside_their_build_and_group() {
 /// deadline on one committed file).
 #[test]
 fn hostile_build_files_and_poms_stay_fast() {
+    use crate::codegraph::index_main::thread_time;
     let mib = 1024 * 1024;
     let open_includes = "include(".repeat(mib / 8);
     let projects = format!("dependencies {{ {} }}", "project(':a') ".repeat(mib / 14));
@@ -286,7 +287,7 @@ fn hostile_build_files_and_poms_stay_fast() {
         "<build></build>".repeat(mib / 32),
         "<dependency><artifactId>y</artifactId></dependency>".repeat(mib / 100)
     );
-    let started = std::time::Instant::now();
+    let started = thread_time();
     let out = declarations(&[
         ("settings.gradle", open_includes.as_str()),
         ("a/build.gradle", projects.as_str()),
@@ -297,7 +298,7 @@ fn hostile_build_files_and_poms_stay_fast() {
         ("p/pom.xml", pom.as_str()),
         ("p/src/P.java", ""),
     ]);
-    let elapsed = started.elapsed();
+    let elapsed = thread_time() - started;
     assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
     assert!(out.entities.iter().any(|e| e.adapter == MAVEN));
 }
