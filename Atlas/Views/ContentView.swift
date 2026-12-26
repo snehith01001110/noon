@@ -396,10 +396,7 @@ struct ContentView: View {
         return TaskTitle.resolve(user: nil, agent: session.agentTitle, instructions: session.title)
     }
     private var quickProjectID: UUID? {
-        if let project = taskProject { return project.id }
-        if let id = composerText.projectID, realProjects.contains(where: { $0.id == id }) { return id }
-        if let id = store.workspace.state.canvasScope.only, let project = realProjects.first(where: { $0.id.uuidString.lowercased() == id }) { return project.id }
-        return realProjects.count == 1 ? realProjects.first?.id : nil
+        composerText.project(among: realProjects, mapOnly: store.workspace.state.canvasScope.only)
     }
     private var projectRail: some View {
         ProjectRail(realProjects: realProjects, expandedNavigator: $expandedNavigator, collapsed: $collapsed,
@@ -441,21 +438,6 @@ struct ContentView: View {
         }
     }
     private var attentionInbox: some View { AttentionInboxView().atlasStore(store) }
-}
-
-/// The composer's text and where it goes. It outlives the composer (the Tasks list can be
-/// hidden, a theme builds the window again) and each property is observed only where it is
-/// read, so a keystroke redraws the composer, not the window.
-@Observable final class ComposerText {
-    var text = ""
-    /// The project chosen for the next task, and the one the Tasks list is narrowed to,
-    /// which comes first.
-    var projectID: UUID?
-    var taskFilter: String?
-    /// XP9: the remembered "Also works in" turned off for this task (a click on its chip).
-    var alsoOff = false
-    /// Changing it focuses the composer (a suggestion was picked).
-    var focusRequest = 0
 }
 
 /// The New Task box at the bottom of the Tasks list: one field that grows with the

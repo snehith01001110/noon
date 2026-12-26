@@ -536,6 +536,39 @@ private func uneven(_ path: String, _ count: Int) -> String {
     print("PASS New File and Save As: never over a file, never losing text")
 }
 
+/// The task box's project: the order it is chosen in, across a restart, and one that is gone.
+@MainActor private func taskBoxProject(_ defaults: UserDefaults) throws {
+    let projects = ["filtered", "chosen", "mapped"].map { AtlasProject(id: UUID(), name: $0, path: "/tmp/\($0)", isDemo: false) }
+    let (filtered, chosen, mapped) = (projects[0].id, projects[1].id, projects[2].id)
+    let map = mapped.uuidString.lowercased()
+    let first = ComposerText(defaults: defaults)
+    try check(first.project(among: projects, mapOnly: nil) == nil, "a project was chosen before anyone chose")
+    try check(first.project(among: projects, mapOnly: map) == mapped, "the map’s only project wasn’t used")
+    try check(first.project(among: [projects[0]], mapOnly: nil) == filtered, "the only project wasn’t used")
+    first.projectID = chosen
+    // Reopened: the same choice, before the map's project and after the Tasks filter.
+    let reopened = ComposerText(defaults: defaults)
+    try check(reopened.project(among: projects, mapOnly: nil) == chosen, "the project was forgotten across a restart")
+    try check(reopened.project(among: projects, mapOnly: map) == chosen, "the map’s project came before the remembered one")
+    reopened.taskFilter = filtered.uuidString.lowercased()
+    try check(reopened.project(among: projects, mapOnly: map) == filtered, "the Tasks filter didn’t come first")
+    reopened.taskFilter = nil
+    // Removed (or its host not connected yet): as if none was remembered, and back when listed.
+    let left = projects.filter { $0.id != chosen }
+    try check(reopened.project(among: left, mapOnly: nil) == nil, "a removed project was used")
+    try check(reopened.project(among: left, mapOnly: map) == mapped, "a removed project hid the map’s")
+    try check(reopened.project(among: [projects[0]], mapOnly: nil) == filtered, "a removed project hid the only one")
+    try check(reopened.project(among: projects, mapOnly: nil) == chosen, "a project listed late wasn’t used")
+    // A choice made since replaces it, and choosing none forgets it.
+    reopened.projectID = mapped
+    try check(ComposerText(defaults: defaults).projectID == mapped, "a later choice wasn’t remembered")
+    reopened.projectID = nil
+    try check(ComposerText(defaults: defaults).projectID == nil, "no project wasn’t remembered")
+    defaults.set("not an id", forKey: ComposerText.projectKey)
+    try check(ComposerText(defaults: defaults).projectID == nil, "a damaged setting named a project")
+    print("PASS the task box’s project: its order, across a restart, and one that is gone")
+}
+
 @main private struct WindowCommands {
     @MainActor static func main() async {
         var failed = false
@@ -551,6 +584,7 @@ private func uneven(_ path: String, _ count: Int) -> String {
         let directory = URL(fileURLWithPath: CommandLine.arguments[1])
         let defaults = UserDefaults(suiteName: suite)!
         defaults.register(defaults: [AgentNotificationService.enabledKey: false])
+        try taskBoxProject(defaults)
         let store = AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: NoNotifications(), defaults: defaults))
         // The stand-in runtime's files aren't read: the check hands each file over itself.
         store.inspections.isPresented = { false }
