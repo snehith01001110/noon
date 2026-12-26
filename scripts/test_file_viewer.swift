@@ -1403,10 +1403,10 @@ private actor ColourLoader: InspectionLoading {
     let recorder = Recorder()
     let queue = InspectionQueue(loader: recorder)
     let request = BufferHighlightRequest(document: FilesKey(root: .session("s"), id: "a"), version: 1, language: "swift", content: "let a")
-    queue.enqueue(.graph("busy1"), projectID: "p", priority: .selected)
-    queue.enqueue(.graph("busy2"), projectID: "p", priority: .selected)
+    queue.enqueue(.repository("busy1"), projectID: "p", priority: .selected)
+    queue.enqueue(.repository("busy2"), projectID: "p", priority: .selected)
     queue.enqueue(.highlight(request), projectID: "p", priority: .idle)
-    queue.enqueue(.graph("background"), projectID: "q", priority: .background)
+    queue.enqueue(.repository("background"), projectID: "q", priority: .background)
     queue.enqueue(.changes("selected"), projectID: "p", priority: .selected)
     try await idle(queue)
     let order = await recorder.order()
@@ -1429,7 +1429,7 @@ private actor ColourLoader: InspectionLoading {
     coordinator.queue.enqueue(.highlight(BufferHighlightRequest(document: FilesKey(root: .session("x"), id: "x"), version: 0,
                                                                  language: "swift", content: "a")), projectID: "p", priority: .selected)
     let room = coordinator.queue.maximumPending - InspectionCoordinator.queueHeadroom
-    for index in 0..<(room + 1) { coordinator.queue.enqueue(.graph("g\(index)"), projectID: "p", priority: .background) }
+    for index in 0..<(room + 1) { coordinator.queue.enqueue(.repository("g\(index)"), projectID: "p", priority: .background) }
     buffer.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "x")
     try await Task.sleep(for: .milliseconds(150))
     let queued = coordinator.queue.contains { if case .highlight(let request) = $0 { return request.document == key }; return false }

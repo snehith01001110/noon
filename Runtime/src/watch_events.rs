@@ -1,8 +1,8 @@
-//! The filesystem watcher API used by the workspace and graph watchers.
+//! The filesystem watcher API used by the workspace and map watchers.
 
 pub(crate) use notify::{
-    event, recommended_watcher, Config, Event, EventKind, RecommendedWatcher, RecursiveMode,
-    Result, Watcher,
+    event, recommended_watcher, Event, EventKind, RecommendedWatcher, RecursiveMode, Result,
+    Watcher,
 };
 
 #[cfg(test)]

@@ -5,16 +5,6 @@ private struct FixtureFailure: Error { let message: String }
 private func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
     if try !value() { throw FixtureFailure(message: message) }
 }
-private func graph(_ project: String, areas: [String], revision: String = "first") throws -> ProjectGraphSnapshot {
-    try JSONValue.object([
-        "schema_version": .number(1), "project_id": .string(project), "revision": .string(revision),
-        "observed_at": .number(42), "head_commit": .string("fixture-head"), "coverage": .string("inventory_only"),
-        "supported_scope": .string("fixture"), "diagnostics": .array([]), "file_count": .number(Double(areas.count)),
-        "areas": .array(areas.map { .object(["id": .string($0), "name": .string("Same display name"),
-                                            "kind": .string("directory"), "file_count": .number(1)]) }), "edges": .array([])
-    ]).decode(ProjectGraphSnapshot.self)
-}
-
 /// Compiles the production WorkspaceModel into a disposable executable; no app or runtime is launched.
 @main struct LayoutWorkspaceFixture {
     @MainActor static func main() async throws {
@@ -39,26 +29,29 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         try check(model.state.canvasScope == .project("q"), "focus restoration")
         model.select(.session("fixture-running"))
         // SM13: placements from the retired area canvas stay on disk as loaded,
-        // through graph arrival, area removal and ordinary saves.
-        model.updateGraph(try graph("p", areas: ["a"]))
-        model.updateGraph(try graph("q", areas: []))
+        // through ordinary saves.
         model.focus(.allProjects); model.focus(.project("q"))
         model.flushSaves()
-        try check(try storage.load().layout == saved, "graph arrival or a save changed retired placements")
+        try check(try storage.load().layout == saved, "a save changed retired placements")
         print("PASS focus restoration; retired placements stay on disk unchanged")
         let oldRevision = model.focusRevision
-        model.select(.area(projectID: "p", areaID: "a"))
+        model.select(.entity(projectID: "p", entityID: "a"))
         model.focus(.allProjects)
-        try check(model.state.selection == .none && model.focusRevision == oldRevision + 1, "overview retained graph selection or missed framing")
+        try check(model.state.selection == .none && model.focusRevision == oldRevision + 1, "overview retained the map's selection or missed framing")
         model.focus(.allProjects)
         try check(model.focusRevision == oldRevision + 2, "same-scope navigation did not request framing")
-        model.select(.dependency(projectID: "p", edgeID: "edge"))
+        model.select(.mapEdge(projectID: "p", edgeID: "edge")); model.setInspectorExpanded(true)
+        model.select(.entity(projectID: "p", entityID: "a"))
+        try check(model.inspectorExpanded, "following a connection collapsed expanded details")
+        model.hideDetails()
+        try check(!model.inspectorExpanded && !model.detailsVisible && model.state.selection == .entity(projectID: "p", entityID: "a"),
+                  "hiding details changed the selection")
         model.clearMapSelection()
-        try check(model.state.selection == .none && !model.detailsVisible && model.relationshipFocus == nil, "blank canvas did not clear graph details")
+        try check(model.state.selection == .none && !model.detailsVisible, "blank canvas did not clear the map's details")
         model.select(.session("fixture-running"))
         model.clearMapSelection(); model.focus(.project("q"))
         try check(model.state.selection == .session("fixture-running"), "map navigation detached the session")
-        print("PASS scope framing requests, graph deselection and session preservation")
+        print("PASS scope framing requests, map deselection and session preservation")
 
         let viewport = WorkspaceViewport(x: -27, y: 882, scale: 1.75)
         model.setViewport(viewport, scope: .project("q"))
@@ -85,8 +78,6 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         let corrupt = WorkspaceModel(); corrupt.select(.session("untouched"))
         corrupt.configureLayoutStorage(dataDirectory: directory)
         try check(corrupt.layoutError != nil && corrupt.state.selection == .session("untouched"), "corrupt layout changed session presentation")
-        corrupt.updateGraph(try graph("p", areas: ["a"]))
-        try check(corrupt.layoutError != nil, "a graph cleared the load error")
         corrupt.focus(.allProjects)
         corrupt.setViewport(WorkspaceViewport(x: 123), scope: .allProjects); corrupt.persistLayout()
         try await Task.sleep(for: .milliseconds(300)); corrupt.flushSaves()
@@ -102,7 +93,6 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         let paneStorage = WorkspacePresentationStorage(dataDirectory: paneDirectory)
         let paneLayoutStorage = WorkspaceLayoutStorage(dataDirectory: paneDirectory)
         let panes = WorkspaceModel(); panes.configureLayoutStorage(dataDirectory: paneDirectory)
-        panes.updateGraph(try graph("p", areas: ["a", "b"]))
         panes.focus(.project("p")); panes.select(.session("owned-shell"))
         panes.setDetailTab(.changes, sessionID: "owned-shell"); panes.setSelectedFile("opaque-file", sessionID: "owned-shell")
         let selected = panes.state
@@ -122,17 +112,15 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         try check(panes.detailsVisible && panes.state.selection == selected.selection, "Show Details lost selected identity")
         print("PASS hide/show and repeated focus/select/restore preserve identity, tabs, files and geometry")
 
-        panes.relationshipCategories = [.types, .resources]; panes.relationshipsAtSelectedAreaOnly = true
         panes.focusMap(); panes.persistLayout(); panes.persistPresentation(); panes.flushSaves()
         let paneReload = WorkspaceModel(); paneReload.configureLayoutStorage(dataDirectory: paneDirectory)
         try check(paneReload.panes.focusMode == .workspace && paneReload.state.selection == .none &&
                   !paneReload.panes.navigatorVisible && paneReload.panes.preferences.navigatorWidth == 370 &&
                   paneReload.panes.preferences.detailWidth == 720 && paneReload.panes.preferences.navigatorTab == .agents &&
-                  paneReload.relationshipCategories == [.types, .resources] && paneReload.relationshipsAtSelectedAreaOnly &&
-                  paneReload.relationshipFocus == nil && paneReload.state.canvasScope == .project("p"),
-                  "private pane/filter reload restored transient focus or stale identity")
+                  paneReload.state.canvasScope == .project("p"),
+                  "private pane reload restored transient focus or stale identity")
         try check(paneReload.sessions.isEmpty, "preferences restored or launched a session")
-        print("PASS private widths, visibility, tab and filters survive reload without restoring transient focus or sessions")
+        print("PASS private widths, visibility and tab survive reload without restoring transient focus or sessions")
 
         let migrationDirectory = directory.appendingPathComponent("migration")
         let imported = WorkspacePresentationPreferences.migrating(navigatorVisible: false, navigatorTab: "agents", detailWidth: 630)
@@ -148,10 +136,9 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         let corruptPaneBytes = Data("{unsupported presentation".utf8)
         try corruptPaneBytes.write(to: paneStorage.fileURL)
         let corruptPanes = WorkspaceModel(); corruptPanes.configureLayoutStorage(dataDirectory: paneDirectory, legacyPanePreferences: imported)
-        corruptPanes.updateGraph(try graph("p", areas: ["a", "b"]))
         corruptPanes.select(.session("retained")); corruptPanes.setNavigatorWidth(320); corruptPanes.setDetailWidth(800)
         corruptPanes.toggleNavigator(); corruptPanes.hideDetails(); corruptPanes.focusDetails(); corruptPanes.restoreWorkspace()
-        corruptPanes.relationshipCategories = []; corruptPanes.persistPresentation(); corruptPanes.flushSaves()
+        corruptPanes.persistPresentation(); corruptPanes.flushSaves()
         try check(corruptPanes.presentationError != nil && (try Data(contentsOf: paneStorage.fileURL)) == corruptPaneBytes,
                   "ordinary controls or migration overwrote failed-load presentation bytes")
         corruptPanes.resetLayout(); corruptPanes.flushSaves()
@@ -166,8 +153,8 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         let resetState = panes.state
         panes.resetLayout(); panes.flushSaves()
         try check(panes.panes.preferences == .init() && panes.panes.focusMode == .workspace &&
-                  panes.relationshipFocus == nil && panes.state.viewportByScope.isEmpty && (try paneLayoutStorage.load()).layout == saved,
-                  "Reset Layout did not restore panes, filters and initial fit, or dropped retired placements")
+                  panes.state.viewportByScope.isEmpty && (try paneLayoutStorage.load()).layout == saved,
+                  "Reset Layout did not restore panes and initial fit, or dropped retired placements")
         try check(panes.state.canvasScope == resetState.canvasScope && panes.state.selection == resetState.selection &&
                   panes.state.detailTabBySessionID == resetState.detailTabBySessionID && panes.state.selectedFileBySessionID == resetState.selectedFileBySessionID &&
                   (try Data(contentsOf: database)) == sentinel, "Reset Layout crossed into identity, tab, focus or runtime data")
@@ -175,17 +162,10 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         try check((try paneLayoutStorage.load()).viewports.isEmpty, "pending old viewport save ran after reset")
         print("PASS reset scope preserves project, identities, tabs, files and runtime bytes while cancelling pending geometry")
 
-        panes.relationshipsAtSelectedAreaOnly = true; panes.select(.area(projectID: "p", areaID: "a")); panes.focusDetails()
-        try check(panes.relationshipFocus == a, "selected-area filter did not follow exact identity")
-        panes.updateGraph(try graph("p", areas: ["b"], revision: "deleted"))
-        try check(panes.state.selection == .none && panes.relationshipFocus == nil && !panes.inspectorExpanded && panes.panes.mapVisible(hasSelection: false),
-                  "deleted area left a stale filter or blank focused pane")
-        panes.select(.area(projectID: "p", areaID: "workspace-only")); panes.updateGraph(try graph("p", areas: ["b"]))
-        try check(panes.state.selection == .area(projectID: "p", areaID: "workspace-only"), "source snapshot removed synthetic workspace-only selection")
         panes.select(.session("removed")); panes.focusDetails(); panes.update(projectIDs: ["p"], sessions: [])
-        try check(panes.state.selection == .none && panes.relationshipFocus == nil && panes.panes.focusMode == .workspace,
+        try check(panes.state.selection == .none && panes.panes.focusMode == .workspace,
                   "removed session left a blank Details focus")
-        print("PASS removed graph/session selections fall back to map and selected-area filter while workspace-only remains available")
+        print("PASS a removed session's selection falls back to the map")
         print("G08/L05A: 12 application workspace fixtures passed")
     }
 }

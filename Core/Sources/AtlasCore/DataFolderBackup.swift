@@ -9,7 +9,7 @@ import Darwin
 /// too; the data folder itself is never created (Remove All Atlas Data may
 /// have deleted it), and a link or a file in a folder's place is left alone.
 public enum DataFolderBackup {
-    public static let excludedFolders = ["workspaces", "architecture-v1", "architecture-geometry-v1", "graph-cache-v1"]
+    public static let excludedFolders = ["workspaces", "architecture-v1", "architecture-geometry-v1"]
 
     /// Marks each folder; returns the ones it couldn't.
     @discardableResult

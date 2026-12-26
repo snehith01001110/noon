@@ -1,6 +1,5 @@
 use crate::{
     database::{Database, Session},
-    graph,
     protocol::{self, Request, Response},
     review,
     supervisor::{Control, Event},
@@ -217,7 +216,6 @@ struct Server {
     next_inspection: u64,
     /// Exact stopped Session reservations for explicit retained recovery.
     reconciling: HashMap<u64, String>,
-    graph_index: Arc<crate::graph_index::GraphIndex>,
     /// One merge attempt or recovery at a time, off the control loop.
     merging: bool,
     /// Stage, discard or commit in a task's workspace, one per task (GP1).
@@ -525,7 +523,6 @@ impl Server {
                 }
                 let repository = crate::repository_identity::load_record(&self.db.0, id).ok();
                 self.db.remove_project(id)?;
-                self.graph_index.remove(id);
                 self.architecture.forget(id);
                 self.codegraph.forget(id);
                 self.forecasts.forget(id);
@@ -536,30 +533,6 @@ impl Server {
                     let _ = crate::workspace_discard::forget_repository(&repository, None);
                 }
                 Ok(json!({}))
-            }
-            "project.graph.configuration" => {
-                let id = field(&request.params, "id")?;
-                graph::bounded(
-                    serde_json::to_value(crate::graph_config::Configuration::read(&self.db, id)?)?,
-                    graph::OVERVIEW_BYTES,
-                )
-            }
-            "project.graph.configure" => {
-                #[derive(Deserialize)]
-                #[serde(deny_unknown_fields)]
-                struct Configure {
-                    id: String,
-                    expected_revision: String,
-                    edit: crate::graph_config::Edit,
-                }
-                let params: Configure = serde_json::from_value(request.params.clone())?;
-                let (config, created_area_id) = crate::graph_config::Configuration::edit(
-                    &self.db,
-                    &params.id,
-                    &params.expected_revision,
-                    params.edit,
-                )?;
-                Ok(json!({"revision":config.revision,"created_area_id":created_area_id}))
             }
             "draft.save" => {
                 #[derive(Deserialize)]
@@ -1531,29 +1504,6 @@ impl Server {
             let id = request.id.clone();
             return self.queue_inspection(id, move || {
                 crate::workspace_lifecycle::inspect(session, repository, binding, &data)
-            });
-        }
-        if matches!(
-            request.method.as_str(),
-            "project.graph" | "project.graph.files" | "project.graph.evidence"
-        ) {
-            let query = graph::Request::parse(&request.method, request.params.clone())?;
-            let (root, common): (String, String) = self.db.0.query_row(
-                "SELECT path,common_dir FROM projects WHERE id=?1",
-                [query.project_id()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
-            let configuration =
-                crate::graph_config::Configuration::read(&self.db, query.project_id())?;
-            let id = request.id.clone();
-            let index = self.graph_index.clone();
-            return self.queue_inspection(id, move || {
-                index.inspect_configured(
-                    query,
-                    Path::new(&root),
-                    Path::new(&common),
-                    &configuration,
-                )
             });
         }
         if request.method == "project.architecture.evidence" {
@@ -2639,6 +2589,8 @@ pub fn run() -> Result<()> {
     // Observer folders of supervisors that were killed or crashed.
     crate::private_tmp::sweep();
     crate::task_temp::sweep(&dir);
+    // The area graph's cache, which versions before 0.8.0 kept (#52).
+    let _ = std::fs::remove_dir_all(dir.join("graph-cache-v1"));
     timer.lap("private_tmp_sweep_ms");
     let disconnected = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::sync_channel(256);
@@ -2680,7 +2632,6 @@ pub fn run() -> Result<()> {
     let mut server = Server {
         db,
         reconciliation_database,
-        graph_index: Arc::new(crate::graph_index::GraphIndex::new(&dir)),
         dir,
         runners: HashMap::new(),
         copies: Default::default(),

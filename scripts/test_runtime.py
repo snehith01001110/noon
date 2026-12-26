@@ -2167,7 +2167,7 @@ for count,line in enumerate(sys.stdin,1):
         wait_agent('working')
         self.assertFalse(any(e.get('call_id')=='denied' and e['kind'] in {'read','edit','tool_finished','tool_failed'} for e in events()))
         for _ in range(3):
-            self.client.call('project.graph',{'id':self.project})
+            self.client.call('project.repository.status',{'id':self.project})
             self.client.call('session.changes',{'id':session['id']})
             self.client.call('activity.read')
         emit('PostToolUse',tool_name='Read',tool_use_id='after-inspection',tool_input={'file_path':str(owned)},fixture_action='read')

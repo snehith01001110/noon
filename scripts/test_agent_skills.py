@@ -105,9 +105,9 @@ class AgentSkillsTests(unittest.TestCase):
             self.unblock(blocked)
             # The two held inspections answer once unblocked.
             answered, deadline = set(), time.monotonic() + 10
-            while answered != {'blocked-graph', 'blocked-workspace'} and time.monotonic() < deadline:
+            while answered != {'blocked-project', 'blocked-workspace'} and time.monotonic() < deadline:
                 message = self.client.messages.get(timeout=10)
-                if message and message.get('id') in ('blocked-graph', 'blocked-workspace'):
+                if message and message.get('id') in ('blocked-project', 'blocked-workspace'):
                     answered.add(message['id'])
         self.client.call('session.stop', {'id': session['id']})
 

@@ -173,7 +173,10 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
         if let Some(owner) = owner_of(&owners, path) {
             membership.insert(path.clone(), owner.id.clone());
         }
-        by_file_id.insert(crate::graph::identity("file", project, path), path.clone());
+        by_file_id.insert(
+            atlas_syntax::common::identity("file", project, path),
+            path.clone(),
+        );
     }
     if membership.len() != files.len() {
         return b.out;

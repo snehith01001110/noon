@@ -172,7 +172,7 @@ pub fn preview(asked: Asked, data: &Path) -> Result<Value> {
     if report["kind"] == "ready" {
         disposable(session, &mut report);
     }
-    crate::graph::bounded(report, 32 * 1024)
+    crate::protocol::bounded(report, 32 * 1024)
 }
 
 /// How it stands; None when it may go.

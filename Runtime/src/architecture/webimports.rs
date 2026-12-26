@@ -313,7 +313,10 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
         if let Some(owner) = owner_of(&owners, path) {
             membership.insert(path.clone(), owner.id.clone());
         }
-        by_file_id.insert(crate::graph::identity("file", project, path), path.clone());
+        by_file_id.insert(
+            atlas_syntax::common::identity("file", project, path),
+            path.clone(),
+        );
     }
     if membership.len() != files.len() {
         return b.out;
@@ -599,7 +602,7 @@ mod tests {
         // (code, count, the files it cut) per diagnostic; `incomplete` overflows
         // the per-file records.
         let noted = |cuts: &[(&str, usize, &[&str])], incomplete: bool| {
-            let mut observations = crate::graph_coverage::Observations::default();
+            let mut observations = atlas_syntax::common::Observations::default();
             for (code, _, paths) in cuts {
                 for path in *paths {
                     observations.record(path.as_bytes(), code, 1);

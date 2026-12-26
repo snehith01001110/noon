@@ -245,7 +245,7 @@ if runs app; then
   # measured, printed and enforced.
   mac_step bash scripts/measure_terminal_path.sh --enforce > /dev/null
   mac_step bash scripts/measure_client_decode.sh --enforce > /dev/null
-  step bash scripts/test_graph_shell.sh
+  step bash scripts/test_refresh_publications.sh
   step bash scripts/test_session_inspector.sh
   step bash scripts/test_agent_notifications.sh
   mac_step bash scripts/test_file_viewer.sh

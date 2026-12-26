@@ -423,11 +423,11 @@ class ProjectSetupTests(unittest.TestCase):
                 config.unlink()
                 os.mkfifo(config)
             for number, (project, _, _) in enumerate(held):
-                process.stdin.write(json.dumps(dict(version=1, id=f'held-{number}', method='project.graph',
+                process.stdin.write(json.dumps(dict(version=1, id=f'held-{number}', method='project.repository.status',
                                                     params={'id': project})).encode() + b'\n')
             process.stdin.flush()
             time.sleep(.5)
-            refused = self.client.call('project.graph', {'id': held[0][0]}, error='full')
+            refused = self.client.call('project.repository.status', {'id': held[0][0]}, error='full')
             self.assertEqual(refused['code'], 'busy', refused)
             started = time.monotonic()
             found = self.inspect(plain)

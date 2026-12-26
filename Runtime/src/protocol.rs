@@ -123,6 +123,13 @@ pub fn nonempty(value: &str, name: &str, max: usize) -> Result<()> {
     }
     Ok(())
 }
+/// `value`, unless it is over `limit` bytes as JSON.
+pub fn bounded(value: Value, limit: usize) -> Result<Value> {
+    if serde_json::to_vec(&value)?.len() > limit {
+        bail!("The reply is over its {limit}-byte limit");
+    }
+    Ok(value)
+}
 pub fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

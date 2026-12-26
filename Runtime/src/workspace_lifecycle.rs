@@ -253,5 +253,5 @@ pub fn inspect(
             &format!("{error:#}. Files and records retained; no recovery action was taken."),
         ),
     };
-    crate::graph::bounded(value, 32 * 1024)
+    crate::protocol::bounded(value, 32 * 1024)
 }

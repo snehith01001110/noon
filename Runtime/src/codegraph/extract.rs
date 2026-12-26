@@ -518,7 +518,12 @@ pub fn extract(
         .collect();
     let by_id: HashMap<String, Vec<u8>> = files
         .keys()
-        .map(|path| (crate::graph::identity("file", PROJECT, path), path.clone()))
+        .map(|path| {
+            (
+                atlas_syntax::common::identity("file", PROJECT, path),
+                path.clone(),
+            )
+        })
         .collect();
     let deadline = Instant::now() + DEADLINE;
     let mut analyzed: Vec<Vec<u8>> = Vec::new();

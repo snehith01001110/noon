@@ -98,18 +98,14 @@ python3 scripts/test_stop_tree.py
 # Plants dead observer folders in the machine's /tmp, which any runtime starting
 # meanwhile (another suite's) would sweep too: alone.
 alone: python3 scripts/test_private_tmp.py
-python3 scripts/test_graph.py
-python3 scripts/test_js_graph.py
-python3 scripts/test_web_graph.py
-python3 scripts/test_commonjs_graph.py
-python3 scripts/test_go_graph.py
-python3 scripts/test_rust_graph.py
-python3 scripts/test_python_graph.py
-python3 scripts/test_swift_graph.py
-python3 scripts/test_graph_index.py
-python3 scripts/test_graph_groups.py
-python3 scripts/test_repository_coverage.py
-python3 scripts/test_scope_coverage.py
+python3 scripts/test_js_resolver.py
+python3 scripts/test_web_resolver.py
+python3 scripts/test_commonjs_resolver.py
+python3 scripts/test_go_resolver.py
+python3 scripts/test_rust_resolver.py
+python3 scripts/test_python_resolver.py
+python3 scripts/test_swift_resolver.py
+python3 scripts/test_resolver_corpus.py
 # SH1: a runtime that outlives its client; SH7: replies that wait for output.
 python3 scripts/test_host_metadata.py
 python3 scripts/test_host_folders.py

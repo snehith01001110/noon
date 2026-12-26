@@ -476,6 +476,7 @@ private struct SessionActivityButton: View {
 
 private struct RequestedScopeButton: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedMap: ArchitectureMapController
     let session: SessionRecord
     let scope: TaskScope
     @State private var showing = false
@@ -488,7 +489,7 @@ private struct RequestedScopeButton: View {
                     Text("Requested areas").font(.headline)
                     Text("Chosen when the task started.").font(.caption).foregroundStyle(AtlasTheme.muted)
                     // Marked only once the project's map is loaded.
-                    let missing = store.architectureMap.projections[session.projectID].map { scope.missingAreaIDs(in: $0.publication) } ?? []
+                    let missing = observedMap.projections[session.projectID].map { scope.missingAreaIDs(in: $0.publication) } ?? []
                     ForEach(scope.areas) { area in
                         Label(area.name + (missing.contains(area.id) ? " · not on the map now" : ""), systemImage: "scope").font(.caption)
                     }

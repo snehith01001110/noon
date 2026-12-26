@@ -24,12 +24,8 @@ private func require(_ value: @autoclosure () -> Bool, _ message: String) throws
         watch(workspace.$state.dropFirst(), "workspace.state")
         watch(workspace.$panes.dropFirst(), "workspace.panes")
         watch(inspection.objectWillChange, "inspection.objectWillChange")
-        watch(inspection.$graphs.dropFirst(), "inspection.graphs")
-        watch(inspection.$memberships.dropFirst(), "inspection.memberships")
-        watch(inspection.$attributions.dropFirst(), "inspection.attributions")
-        watch(inspection.$staleAttributionProjects.dropFirst(), "inspection.staleAttributionProjects")
-        watch(inspection.$evidence.dropFirst(), "inspection.evidence")
-        watch(inspection.$activityTargets.dropFirst(), "inspection.activityTargets")
+        watch(inspection.$overlappingFileCounts.dropFirst(), "inspection.overlappingFileCounts")
+        watch(inspection.$overlapPartners.dropFirst(), "inspection.overlapPartners")
     }
 }
 private func record(_ id: String, project: String, title: String, state: String = "running") throws -> SessionRecord {
@@ -38,30 +34,23 @@ private func record(_ id: String, project: String, title: String, state: String 
         "workspace": .string("/disposable/unexecuted/" + id), "branch": .string("atlas/" + id),
         "state": .string(state), "created_at": .number(1), "attention": .bool(false)]).decode(SessionRecord.self)
 }
-private func graph(_ project: String) -> JSONValue {
-    .object(["schema_version": .number(1), "project_id": .string(project), "revision": .string("review-graph-1"),
-        "observed_at": .number(42), "head_commit": .string("disposable-unexecuted"),
-        "coverage": .string("inventory_only"), "supported_scope": .string("fixture"),
-        "diagnostics": .array([]), "file_count": .number(1),
-        "areas": .array([.object(["id": .string("source"), "name": .string("Source"),
-            "kind": .string("directory"), "file_count": .number(1)])]), "edges": .array([])])
-}
 private actor FixtureLoader: InspectionLoading {
     private var history: [String] = []
     func inspect(_ key: InspectionKey) async throws -> JSONValue {
         switch key {
-        case .graph(let id): history.append("graph:" + id); return graph(id)
         case .changes(let id):
             history.append("changes:" + id)
             return .object(["session_id": .string(id), "base_commit": .string("base"),
-                "head_commit": .string("head"), "observed_at": .number(42), "files": .array([])])
+                "head_commit": .string("head"), "observed_at": .number(42), "files": .array([.object([
+                    "id": .string("Zml4dHVyZS50eHQ="), "path": .string("fixture.txt"), "status": .string("M"), "binary": .bool(false)])])])
         default: throw ProbeFailure(message: "Unexpected fixture inspection")
         }
     }
     func requests() -> [String] { history }
 }
-struct RefreshPublicationFixtures {
-    @MainActor static func run() async throws {
+/// Compiled by test_refresh_publications.sh; no app or runtime is launched.
+@main struct RefreshPublicationFixtures {
+    @MainActor static func main() async throws {
         let project = "00000000-0000-0000-0000-000000000001"
         let projects: Set<String> = [project]
         var scenarios: [[String: Any]] = []
@@ -75,8 +64,7 @@ struct RefreshPublicationFixtures {
             w.update(projectIDs: projects, sessions: []); c.update(projectIDs: projects, sessions: [])
             try require(w.state == state && w.panes == panes,
                         "Empty repeat changed presentation")
-            try require(w.sessions.isEmpty && c.graphs.isEmpty && c.memberships.isEmpty && c.attributions.isEmpty &&
-                        c.staleAttributionProjects.isEmpty && c.evidence == nil && c.activityTargets.isEmpty,
+            try require(w.sessions.isEmpty && c.overlappingFileCounts.isEmpty && c.overlapPartners.isEmpty,
                         "Empty repeat changed published model values")
             let delta = tracker.delta(before)
             try require(delta.isEmpty,
@@ -151,43 +139,39 @@ struct RefreshPublicationFixtures {
 
         let loadedW = WorkspaceModel(), loadedReview = SessionReviewModel(), loader = FixtureLoader()
         let loadedC = InspectionCoordinator(workspace: loadedW, reviews: loadedReview, loader: loader)
-        loadedW.update(projectIDs: projects, sessions: [])
-        loadedC.update(projectIDs: projects, sessions: [])
+        let pair = try ["loaded-a", "loaded-b"].map { try record($0, project: project, title: $0) }
+        loadedW.update(projectIDs: projects, sessions: pair)
+        loadedC.update(projectIDs: projects, sessions: pair)
         for _ in 0..<2000 {
-            if loadedC.graphs[project]?.snapshot != nil && loadedC.queue.inFlightCount == 0 { break }
+            if loadedReview.snapshots.count == 2 && loadedC.queue.inFlightCount == 0 { break }
             try await Task.sleep(for: .milliseconds(1))
         }
-        try require(loadedC.graphs[project]?.snapshot?.revision == "review-graph-1" && loadedC.graphs[project]?.error == nil,
-                    "Fixture graph not accepted through original inspection queue")
-        try require(loadedC.memberships[project] != nil, "Accepted graph did not populate membership")
+        try require(loadedC.overlappingFileCounts == ["loaded-a": 1, "loaded-b": 1],
+                    "Fixture changes not accepted through the inspection queue")
         let loadedTracker = Notifications(); loadedTracker.attach(loadedW, loadedC)
-        let loadedKeys = Set(loadedC.graphs.keys), loadedMembershipKeys = Set(loadedC.memberships.keys)
         for index in 1...5 {
             before = loadedTracker.counts
-            loadedW.update(projectIDs: projects, sessions: []); loadedC.update(projectIDs: projects, sessions: [])
-            try require(Set(loadedC.graphs.keys) == loadedKeys && Set(loadedC.memberships.keys) == loadedMembershipKeys &&
-                        loadedC.graphs[project]?.snapshot?.revision == "review-graph-1" && loadedC.evidence == nil,
-                        "Loaded repeat changed accepted graph/layout")
-            try require(loadedTracker.delta(before).isEmpty, "Loaded identical graph refresh published unchanged values")
-            scenarios.append(["scenario": "loaded-graph-identical-repeat", "repeat": index,
-                "notifications": loadedTracker.delta(before), "graph_revision_and_layout_preserved": true])
+            loadedW.update(projectIDs: projects, sessions: pair); loadedC.update(projectIDs: projects, sessions: pair)
+            try require(loadedC.overlapPartners["loaded-a"]?.values.first == ["loaded-b"], "Loaded repeat changed the accepted overlaps")
+            try require(loadedTracker.delta(before).isEmpty, "Loaded identical refresh published unchanged values")
+            scenarios.append(["scenario": "loaded-changes-identical-repeat", "repeat": index,
+                "notifications": loadedTracker.delta(before), "overlaps_preserved": true])
         }
-        loadedW.focus(.project(project)); loadedW.select(.area(projectID: project, areaID: "source"))
+        loadedW.focus(.project(project)); loadedW.select(.entity(projectID: project, entityID: "source"))
         before = loadedTracker.counts
         loadedW.update(projectIDs: [], sessions: []); loadedC.update(projectIDs: [], sessions: [])
         try require(loadedW.state.canvasScope == .allProjects && loadedW.state.selection == .none &&
-                    loadedC.graphs.isEmpty &&
-                    loadedC.memberships.isEmpty && loadedC.attributions.isEmpty && loadedC.evidence == nil,
-                    "Project removal failed to evict graph/layout or reset selection")
+                    loadedC.overlappingFileCounts.isEmpty && loadedC.overlapPartners.isEmpty && loadedReview.snapshots.isEmpty,
+                    "Project removal failed to evict its changes or reset selection")
         scenarios.append(["scenario": "loaded-project-removal", "notifications": loadedTracker.delta(before),
-                          "graph_evicted_layout_empty_selection_cleared_scope_restored": true])
+                          "changes_evicted_selection_cleared_scope_restored": true])
         let requests = await loader.requests()
-        try require(requests == ["graph:" + project], "Identical refresh or removal launched unexpected fixture graph requests")
+        try require(requests.sorted() == ["changes:loaded-a", "changes:loaded-b"], "Identical refresh or removal launched unexpected fixture requests: \(requests)")
         loadedC.shutdown()
         let metadataCases = try sessionMetadataFixtures(project: project)
         try selectedFileCallbackFixture()
         scenarios.append(["scenario": "unchanged-file-setter-preserves-presentation-callback", "calls": 17, "state_publications": 2])
-        FileHandle.standardOutput.write(Data("PASS \(scenarios.count + metadataCases) refresh publication fixtures: unchanged empty/selected/loaded graph, changed session fields/order, removal and scheduling controls\n".utf8))
+        FileHandle.standardOutput.write(Data("PASS \(scenarios.count + metadataCases) refresh publication fixtures: unchanged empty/selected/loaded changes, changed session fields/order, removal and scheduling controls\n".utf8))
     }
     @MainActor private static func selectedFileCallbackFixture() throws {
         let w = WorkspaceModel()

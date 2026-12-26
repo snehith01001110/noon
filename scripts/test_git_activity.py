@@ -173,7 +173,7 @@ class GitActivityTests(unittest.TestCase):
         self.wait_state(session['id'], {'stopped'})
         self.assertEqual(self.state(session['id'])['base_commit'], session['base_commit'])
 
-    def test_live_shell_unsent_input_and_identity_survive_git_graph_and_review(self):
+    def test_live_shell_unsent_input_and_identity_survive_git_reads_and_review(self):
         session = self.start_shell()
         first = self.output(session['id'])
         pid = first.split(b'PID:')[1].split(b':')[0]
@@ -182,7 +182,7 @@ class GitActivityTests(unittest.TestCase):
         (Path(session['workspace'])/'README.md').write_text('observe\n')
         self.wait_event(session, 'git_status', 'file_state', '.M', 'README.md')
         for _ in range(3):
-            self.client.call('project.graph', {'id':self.project, 'schema_version':2})
+            self.client.call('project.repository.status', {'id':self.project})
             self.client.call('session.changes', {'id':session['id']})
         self.client.call('session.input', {'id':session['id'], 'data':base64.b64encode(b'\n').decode()})
         deadline = time.monotonic()+3

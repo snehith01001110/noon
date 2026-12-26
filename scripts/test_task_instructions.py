@@ -41,8 +41,8 @@ class TaskInstructionsTests(unittest.TestCase):
     wait_state = runtime.RuntimeTests.wait_state
 
     def scope(self):
-        graph = self.client.call('project.graph', {'id': self.project, 'schema_version': 2})
-        area = graph['areas'][0]
+        # The repository's top folder, as the old area picker named it (#52).
+        area = {'id': f'dir:{self.project}:Lg', 'name': 'Project files'}
         return {'project_id': self.project, 'areas': [{'id': area['id'], 'name': area['name']}]}
 
     def fake_claude(self):

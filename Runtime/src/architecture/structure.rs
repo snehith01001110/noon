@@ -1,7 +1,6 @@
 //! SM06.0: the source-structure fallback. Every repository publishes `source_group`
-//! entities from the existing grouping discovery (`graph_config::discover`, with an
-//! empty configuration, so only `dir:` and `module-family:` groups), each with its
-//! legacy area key. Ownership reproduces that grouping's file membership exactly:
+//! entities from the existing grouping discovery (`grouping::discover`: `dir:` and
+//! `module-family:` groups), each with its legacy area key. Ownership reproduces that grouping's file membership exactly:
 //! a directory group owns its directory as a prefix, while the root group, Python
 //! module families and any group a prefix would misattribute own their files. The
 //! publication's ownership rule is checked against the membership for every file.
@@ -32,9 +31,6 @@ pub const VERSION: u64 = 9;
 /// Folder groups one publication may hold: half its entity limit, leaving room
 /// for the repository and declarations.
 const MAX_GROUPS: usize = MAX_ENTITIES / 2;
-/// Discovery is deterministic and bounded by input size; its wall-clock guard is
-/// not a budget here.
-const NO_DEADLINE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
 pub struct SourceGroups {
     pub entities: Vec<Entity>,
@@ -141,7 +137,6 @@ pub fn source_groups(
     repository_id: &str,
     paths: &[Vec<u8>],
 ) -> Result<SourceGroups> {
-    let configuration = crate::graph_config::Configuration::default();
     // Discovery refuses some inputs the inventory admits (path depth, ancestor or
     // byte limits). The structure tier then publishes without folder groups.
     let omitted = |reason: String| SourceGroups {
@@ -162,18 +157,8 @@ pub fn source_groups(
     // prefixes too long to group in time), or with more groups than the map
     // admits, folder groups stop at the deepest level that fits and deeper
     // files fall to an enclosing group; never a failure for path bytes or depth.
-    use crate::graph_config::{
-        discover_with, folder_depth_cap, CapReason, Depth, MAX_GROUP_DEPTH, MAX_SOURCE_FOLDERS,
-    };
-    let discover = |cap: Option<usize>| {
-        discover_with(
-            project_id,
-            paths,
-            &configuration,
-            std::time::Instant::now() + NO_DEADLINE,
-            Depth::Within(cap),
-        )
-    };
+    use crate::grouping::{folder_depth_cap, CapReason, MAX_GROUP_DEPTH, MAX_SOURCE_FOLDERS};
+    let discover = |cap: Option<usize>| crate::grouping::discover(project_id, paths, cap);
     let folder_cap = folder_depth_cap(paths);
     let mut cap = folder_cap.map(|c| c.depth);
     let mut grouping = match discover(cap) {
@@ -357,7 +342,7 @@ pub fn source_groups(
         }
         entities.push(source_group(
             entity_id.clone(),
-            &groups[*group].name,
+            &groups[*group],
             paths.iter().map(|p| encode_path(p)).collect(),
             legacy.clone(),
         ));
@@ -585,15 +570,7 @@ mod tests {
         groups: &SourceGroups,
         cap: Option<usize>,
     ) {
-        let configuration = crate::graph_config::Configuration::default();
-        let (_, membership) = crate::graph_config::discover_with(
-            project,
-            list,
-            &configuration,
-            std::time::Instant::now() + NO_DEADLINE,
-            crate::graph_config::Depth::Within(cap),
-        )
-        .unwrap();
+        let (_, membership) = crate::grouping::discover(project, list, cap).unwrap();
         let mut index: BTreeMap<Vec<u8>, Vec<&str>> = BTreeMap::new();
         for e in &groups.entities {
             for p in &e.owned_paths {
@@ -718,17 +695,10 @@ mod tests {
         assert_parity_within(project, &list, &groups, Some(127));
         // 128 folders deep is within the limit: no cap, no note.
         let within = paths(&["README.md", &format!("{}x.rs", "a/".repeat(128))]);
-        assert_eq!(crate::graph_config::folder_depth_cap(&within), None);
+        assert_eq!(crate::grouping::folder_depth_cap(&within), None);
         let groups = source_groups(project, "structure:cmVwb3NpdG9yeQ", &within).unwrap();
         assert!(groups.notes.is_empty(), "{:?}", groups.notes);
         assert_parity(project, &within, &groups);
-        assert!(crate::graph_config::discover(
-            project,
-            &list,
-            &crate::graph_config::Configuration::default(),
-            std::time::Instant::now() + NO_DEADLINE,
-        )
-        .is_err());
     }
 
     fn budget_note(groups: &SourceGroups) -> &str {
@@ -756,10 +726,10 @@ mod tests {
         }
         list.push(b"README.md".to_vec());
         assert_eq!(
-            crate::graph_config::folder_depth_cap(&list),
-            Some(crate::graph_config::FolderCap {
+            crate::grouping::folder_depth_cap(&list),
+            Some(crate::grouping::FolderCap {
                 depth: 1,
-                reason: crate::graph_config::CapReason::Folders
+                reason: crate::grouping::CapReason::Folders
             })
         );
         let groups = source_groups(project, "structure:cmVwb3NpdG9yeQ", &list).unwrap();
@@ -775,7 +745,7 @@ mod tests {
         assert_eq!(again.entities, groups.entities);
         assert_eq!(again.relations, groups.relations);
         // Within the budget there is no cap.
-        assert_eq!(crate::graph_config::folder_depth_cap(&list[..300]), None);
+        assert_eq!(crate::grouping::folder_depth_cap(&list[..300]), None);
     }
 
     #[test]
@@ -791,7 +761,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(crate::graph_config::folder_depth_cap(&list), None);
+        assert_eq!(crate::grouping::folder_depth_cap(&list), None);
         let groups = source_groups(project, "structure:cmVwb3NpdG9yeQ", &list).unwrap();
         assert_eq!(
             budget_note(&groups),
@@ -825,11 +795,11 @@ mod tests {
         // bytes grow with the square of depth. Past the legacy limits (here
         // 2,000 paths of about 10 KiB) the cap keeps them within budget.
         let list = deep_paths(2_000, 120, 80);
-        let cap = crate::graph_config::folder_depth_cap(&list).expect("a cap");
-        assert_eq!(cap.reason, crate::graph_config::CapReason::Depth);
+        let cap = crate::grouping::folder_depth_cap(&list).expect("a cap");
+        assert_eq!(cap.reason, crate::grouping::CapReason::Depth);
         assert!(cap.depth > 10 && cap.depth < 110, "{cap:?}");
         // Within the legacy limits the same shape isn't capped by work.
-        assert_eq!(crate::graph_config::folder_depth_cap(&list[..100]), None);
+        assert_eq!(crate::grouping::folder_depth_cap(&list[..100]), None);
     }
 
     #[test]

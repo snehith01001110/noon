@@ -161,8 +161,8 @@ class TaskContextTests(unittest.TestCase):
         self.compose()
         header, entities = self.publish()
         context = self.capture(header, entities, ('web', 'db'))
-        graph = self.client.call('project.graph', {'id': self.project, 'schema_version': 2})
-        area = graph['areas'][0]
+        # The repository's top folder, as the old area picker named it (#52).
+        area = {'id': f'dir:{self.project}:Lg', 'name': 'Project files'}
         scope = {'project_id': self.project, 'areas': [{'id': area['id'], 'name': area['name']}]}
         title = 'literal $(touch injected)\n'
         systems = [{'kind': s['kind'], 'name': s['name'], 'paths': []} for s in sorted(context['systems'], key=lambda s: [x['id'] for x in context['systems']].index(s['id']))]

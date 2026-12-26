@@ -429,7 +429,7 @@ print('\033]0;Original prompt\007', flush=True)
         session, _ = self.start_codex()
         for index in range(4):
             self.emit(session, 'PostToolUse', tool_name='Bash', tool_use_id=f'inspect-{index}')
-            self.client.call('project.graph', {'id':self.project})
+            self.client.call('project.repository.status', {'id':self.project})
             self.client.call('session.changes', {'id':session['id']})
             self.events()
         self.client.call('session.input', {'id':shell['id'], 'data':base64.b64encode(b'continuity\n').decode()})
