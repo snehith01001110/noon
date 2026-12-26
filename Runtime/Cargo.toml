@@ -13,7 +13,7 @@ rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"
-iso-code = { git = "https://github.com/snehith01001110/ISO-Framework.git", rev = "8f950bbf883ae35db5e28c206d9d9c8c3528de23", default-features = false }
+iso-code = { git = "https://github.com/snehith01001110/ISO-Framework.git", rev = "17812157d463cc30be2570513c20891e2fc2fc92", default-features = false }
 tree-sitter = "=0.26.3"
 tree-sitter-javascript = "=0.25.0"
 tree-sitter-typescript = "=0.23.2"
