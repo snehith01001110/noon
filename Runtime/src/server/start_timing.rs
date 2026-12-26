@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 /// Starts kept for `starts.recent`.
 pub(crate) const KEPT: usize = 20;
+/// How long a ready task keeps the next checkout in its repository waiting.
+const LAUNCH_TURN: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Phase {
@@ -166,6 +168,16 @@ impl StartTimes {
             clock.launch_waiting = true;
         }
     }
+    /// #187: its checkout runs, or its workspace is ready and its agent is about to
+    /// start. Not while its copies or its setup, which don't hold the lock, are made,
+    /// and not for longer than `LAUNCH_TURN`, should its supervisor be stuck.
+    pub(crate) fn launches_next(&self, id: &str) -> bool {
+        self.clocks.get(id).is_some_and(|clock| match clock.doing {
+            Doing::Checkout => clock.phases.iter().any(|(p, _)| *p == Phase::Waiting),
+            Doing::Agent => clock.last.elapsed() < LAUNCH_TURN,
+            Doing::Copies | Doing::Setup => false,
+        })
+    }
     pub(crate) fn is_launch_waiting(&self, id: &str) -> bool {
         self.clocks.get(id).is_some_and(|c| c.launch_waiting)
     }
@@ -275,6 +287,26 @@ impl StartTimes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_task_goes_first_from_its_checkout_to_its_launch() {
+        let mut times = StartTimes::default();
+        times.begin("t1", "Claude Code", Instant::now(), 0);
+        times.mark("t1", Phase::Checks);
+        assert!(!times.launches_next("t1"), "it waits for the lock itself");
+        times.mark("t1", Phase::Waiting);
+        assert!(times.launches_next("t1"), "its checkout runs");
+        times.doing("t1", Doing::Copies);
+        assert!(!times.launches_next("t1"), "its copies are other projects'");
+        times.doing("t1", Doing::Agent);
+        assert!(times.launches_next("t1"));
+        times.setup("t1", "running", None, false);
+        assert!(!times.launches_next("t1"), "a setup can take minutes");
+        times.setup("t1", "done", None, false);
+        assert!(times.launches_next("t1"));
+        times.finish("t1", None);
+        assert!(!times.launches_next("t1") && !times.launches_next("unknown"));
+    }
 
     #[test]
     fn phases_add_up_to_the_total_and_name_no_path() {

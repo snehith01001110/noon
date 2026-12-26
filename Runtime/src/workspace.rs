@@ -2,9 +2,13 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::os::unix::process::CommandExt;
 use std::{
-    io::{BufReader, Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
@@ -95,9 +99,23 @@ pub fn identify(path: &str) -> Result<(PathBuf, PathBuf)> {
     Ok((root, common))
 }
 // Runs in a separate, timed process. Killing this worker never removes a checkout.
+/// Whether the runtime has this creator hold, as its lines on stdin say. A runtime
+/// that is gone holds nobody.
+fn held_by(input: impl BufRead + Send + 'static, first: bool) -> Arc<AtomicBool> {
+    let hold = Arc::new(AtomicBool::new(first));
+    let told = hold.clone();
+    std::thread::spawn(move || {
+        for line in input.lines().map_while(|line| line.ok()) {
+            told.store(line == crate::server::HOLD.trim_end(), Ordering::SeqCst);
+        }
+        told.store(false, Ordering::SeqCst);
+    });
+    hold
+}
+
 pub fn create() -> Result<()> {
-    let frame = crate::protocol::read_frame(&mut BufReader::new(std::io::stdin()))?
-        .context("missing workspace request")?;
+    let mut input = BufReader::new(std::io::stdin());
+    let frame = crate::protocol::read_frame(&mut input)?.context("missing workspace request")?;
     let request: Value = serde_json::from_slice(&frame)?;
     let repo = request["repo"].as_str().context("missing repository")?;
     let target = PathBuf::from(request["workspace"].as_str().context("missing workspace")?);
@@ -112,7 +130,13 @@ pub fn create() -> Result<()> {
     // SK2b: at once if it is free; otherwise the runtime is told this task
     // waits its turn (other work holds it), then waits.
     let mut out = std::io::stdout();
-    let immediate = identity.locked_within(Duration::from_millis(1));
+    // #187: nor while a ready task of this repository is about to launch.
+    let hold = held_by(input, request["hold"] == true);
+    let immediate = if hold.load(Ordering::SeqCst) {
+        Err(iso_code::WorktreeError::StateLockContention { timeout_ms: 0 }.into())
+    } else {
+        identity.locked_within(Duration::from_millis(1))
+    };
     let lock = match immediate {
         Ok(lock) => Ok(lock),
         Err(error)
@@ -123,7 +147,11 @@ pub fn create() -> Result<()> {
         {
             out.write_all(crate::server::WORKSPACE_WAITING.as_bytes())?;
             out.flush()?;
-            identity.locked_within(crate::repository_identity::PREPARATION_LOCK_WAIT)
+            identity.locked_in_turn(
+                crate::repository_identity::PREPARATION_LOCK_WAIT,
+                || hold.load(Ordering::SeqCst),
+                || false,
+            )
         }
         Err(error) => Err(error),
     };

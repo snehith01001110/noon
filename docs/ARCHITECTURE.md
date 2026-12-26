@@ -378,7 +378,9 @@ key, to Noon's push server (`noon-phone/push`), which hands them to Apple.
 
 Every task gets an ISO worktree created by a separate worker under the
 repository's `atlas-operation.lock`, with a 45 s deadline from when it holds
-the lock (tasks started together wait their turn for it, up to 10 minutes). Failures keep their
+the lock (tasks started together wait their turn for it, up to 10 minutes). A task whose
+workspace is ready launches before the next checkout in its repository begins: the
+runtime tells the waiting workers to hold (`server/runner.rs`). Failures keep their
 files. Workspaces are locked and kept after a task ends. Explicit,
 confirmed cleanup removes them (see [ISO](ISO.md) for the guards). A
 workspace shares the repository's object store; it doesn't isolate

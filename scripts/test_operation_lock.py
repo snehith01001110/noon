@@ -101,6 +101,30 @@ class OperationLockTests(unittest.TestCase):
                     for client in clients:
                         client.close()
 
+    def test_a_ready_task_launches_before_the_next_checkout(self):
+        # #187: both need the lock, so a checkout that hadn't started could take it from
+        # a task whose workspace was ready, which then waited that whole checkout.
+        order = self.root / 'order'
+        (self.repo / '.gitattributes').write_text('README.md filter=slow\n')
+        self.git('add', '.gitattributes')
+        self.git('commit', '-qm', 'slow checkout fixture')
+        self.git('config', 'filter.slow.smudge', f'echo checkout >> "{order}"; sleep .6; cat')
+        client = runtime.Client(self.root / 'data-order')
+        try:
+            client.call('hello')
+            project = client.call('project.add', {'path': str(self.repo)})['id']
+            for n in range(5):
+                client.call('session.start', dict(
+                    id=str(uuid.uuid4()), project_id=project, title=f'Order DEMO {n}', provider='Shell',
+                    program='/bin/sh', args=['-c', f'echo agent >> "{order}"']))
+            deadline = time.monotonic() + runtime.PATIENCE
+            while order.read_text().count('agent') < 5 if order.exists() else True:
+                self.assertLess(time.monotonic(), deadline, 'the tasks never all started')
+                time.sleep(.05)
+        finally:
+            client.close()
+        self.assertEqual(order.read_text().split(), ['checkout', 'agent'] * 5)
+
     def test_simultaneous_creation_without_prior_common_lock(self):
         self.exercise(False)
 

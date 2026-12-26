@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """PL1: how long a task's start takes, phase by phase, with stand-in agents.
 
-    measure_task_start.py [--out DIR] [--alone N] [--together M] [REPO ...]
+    measure_task_start.py [--out DIR] [--alone N] [--together M]
+                          [--siblings N] [--build-files N] [REPO ...]
 
 For each repository (default: this repository, then excalidraw and cal.com from
 build/SM17/repos), a disposable local clone gets a private runtime (its own data
@@ -11,8 +12,14 @@ phases come from the runtime's own record (`starts.recent`); the medians go to
 DIR/starts.json and DIR/table.md (default build/PL1). Nothing touches the original
 repositories (only their clones) or the user's Noon data.
 
+`--siblings` gives the clone that many more worktrees, each with an ignored build folder
+of `--build-files` files, as other tasks leave them (#187). The column `disk_walk` is the
+part of each checkout in which ISO measured the worktrees, read from Git's own trace: the
+time between the two Git commands ISO runs before and after it.
+
 Run it with the test environment AGENTS.md's memory names (GIT_TRACE2_* unset)."""
 import argparse
+import datetime
 import json
 import os
 import shutil
@@ -56,7 +63,46 @@ def wait(client, ids, seconds):
     raise SystemExit('timed out waiting for the starts')
 
 
-def measure(repo, alone, together, scratch):
+def add_siblings(clone, count, files, scratch):
+    with (clone / '.git/info/exclude').open('a') as exclude:
+        exclude.write('/measured-build/\n')
+    for n in range(count):
+        sibling = scratch / f'sibling-{clone.name}-{n}'
+        subprocess.run(['git', '-C', str(clone), 'worktree', 'add', '-q', '-b', f'sibling-{n}', str(sibling)],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for f in range(files):
+            if f % 100 == 0:
+                folder = sibling / 'measured-build' / str(f // 10_000) / str(f // 100)
+                folder.mkdir(parents=True)
+            (folder / f'{f}.o').write_bytes(b'x')
+
+
+def disk_walks(trace):
+    """Each task's seconds between ISO's submodule check and its branch lookup. The project's
+    lock is held for both, so no other task's commands come between them."""
+    began, ended = {}, []
+    for file in trace.iterdir():
+        for line in file.read_text().splitlines():
+            event = json.loads(line)
+            if event['event'] not in ('start', 'atexit'):
+                continue
+            at = datetime.datetime.fromisoformat(event['time'].replace('Z', '+00:00')).timestamp()
+            if event['event'] == 'start':
+                began[event['sid']] = (at, event['argv'])
+            elif '--show-superproject-working-tree' in began.get(event['sid'], (0, []))[1]:
+                ended.append(at)
+    walks = {}
+    for at, argv in began.values():
+        for argument in argv:
+            if argument.startswith('refs/heads/atlas/'):
+                before = [e for e in ended if e <= at]
+                identity = argument.removeprefix('refs/heads/atlas/')
+                if before:
+                    walks[identity] = min(walks.get(identity, float('inf')), at - max(before))
+    return walks
+
+
+def measure(repo, alone, together, scratch, siblings=0, build_files=0):
     clone = scratch / repo.name
     subprocess.run(['git', 'clone', '-q', '--local', str(repo), str(clone)],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -64,7 +110,14 @@ def measure(repo, alone, together, scratch):
     fake = scratch / f'claude-{repo.name}'
     fake.write_text(FAKE_CLAUDE)
     fake.chmod(0o700)
-    client = runtime.Client(scratch / f'state-{repo.name}')
+    add_siblings(clone, siblings, build_files, scratch)
+    trace = scratch / f'trace-{repo.name}'
+    trace.mkdir()
+    os.environ['GIT_TRACE2_EVENT'] = str(trace)  # the runtime's Git, and its workers'
+    try:
+        client = runtime.Client(scratch / f'state-{repo.name}')
+    finally:
+        del os.environ['GIT_TRACE2_EVENT']
     records = {'alone': [], 'together': []}
     try:
         client.call('hello')
@@ -98,7 +151,8 @@ def measure(repo, alone, together, scratch):
         recent = {s['session_id']: s for s in client.call('starts.recent')['starts']}
     finally:
         client.close()
-    result = {'repository': repo.name, 'files': files}
+    walks = disk_walks(trace)
+    result = {'repository': repo.name, 'files': files, 'siblings': siblings, 'build_files': build_files}
     for kind, ids in records.items():
         starts = [recent[i] for i in ids if i in recent]
         totals = [s['total_s'] for s in starts]
@@ -107,18 +161,20 @@ def measure(repo, alone, together, scratch):
         sums = [abs(sum(x['s'] for x in s['phases']) - s['total_s']) / max(s['total_s'], 1e-9) for s in starts]
         result[kind] = {'starts': len(starts), 'median_total_s': statistics.median(totals) if totals else None,
                         'max_total_s': max(totals) if totals else None, 'median_phase_s': phases,
+                        'median_disk_walk_s': statistics.median([walks.get(i, 0.0) for i in ids]) if ids else None,
                         'phases_sum_off_max': max(sums) if sums else None, 'records': starts}
     return result
 
 
 def table(results):
-    lines = ['| Repository (files) | Starts | Median total | Max | ' + ' | '.join(PHASES) + ' |',
-             '| --- | --- | --- | --- | ' + ' | '.join('---' for _ in PHASES) + ' |']
+    lines = ['| Repository (files) | Starts | Median total | Max | ' + ' | '.join(PHASES) + ' | disk_walk |',
+             '| --- | --- | --- | --- | --- | ' + ' | '.join('---' for _ in PHASES) + ' |']
     for result in results:
         for kind in ('alone', 'together'):
             r = result[kind]
             lines.append(f"| {result['repository']} ({result['files']:,}) | {r['starts']} {kind} | {r['median_total_s']:.2f} s | "
-                         f"{r['max_total_s']:.2f} s | " + ' | '.join(f"{r['median_phase_s'][p]:.2f}" for p in PHASES) + ' |')
+                         f"{r['max_total_s']:.2f} s | " + ' | '.join(f"{r['median_phase_s'][p]:.2f}" for p in PHASES)
+                         + f" | {r['median_disk_walk_s']:.2f} |")
     return '\n'.join(lines) + '\n'
 
 
@@ -127,6 +183,8 @@ def main():
     parser.add_argument('--out', default=str(ROOT / 'build/PL1'))
     parser.add_argument('--alone', type=int, default=10)
     parser.add_argument('--together', type=int, default=4)
+    parser.add_argument('--siblings', type=int, default=0)
+    parser.add_argument('--build-files', type=int, default=20_000)
     parser.add_argument('repos', nargs='*')
     args = parser.parse_args()
     repos = [Path(r).resolve() for r in args.repos] or [ROOT, CORPUS / 'excalidraw', CORPUS / 'calcom']
@@ -136,7 +194,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='atlas-measure-start-') as temp:
         scratch = Path(temp).resolve()
         for repo in repos:
-            result = measure(repo, args.alone, args.together, scratch)
+            result = measure(repo, args.alone, args.together, scratch, args.siblings, args.build_files)
             results.append(result)
             print(f"{repo.name}: alone median {result['alone']['median_total_s']:.2f} s, "
                   f"{args.together} together median {result['together']['median_total_s']:.2f} s", flush=True)

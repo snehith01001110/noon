@@ -163,6 +163,16 @@ impl Repository {
         timeout: Duration,
         stop: impl Fn() -> bool,
     ) -> Result<iso_code::lock::StateLock> {
+        self.locked_in_turn(timeout, || false, stop)
+    }
+
+    /// #187: `locked_unless`, not trying while `hold` says that others go first.
+    pub fn locked_in_turn(
+        &self,
+        timeout: Duration,
+        hold: impl Fn() -> bool,
+        stop: impl Fn() -> bool,
+    ) -> Result<iso_code::lock::StateLock> {
         self.validate()?;
         let start = Instant::now();
         // iso-code gives up after 15 attempts (about 8 s of back-off) whatever
@@ -171,9 +181,16 @@ impl Repository {
             if stop() {
                 bail!(STOPPED_WAITING);
             }
+            if hold() && start.elapsed() < timeout {
+                crate::inspection::check_cancelled()?;
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            // Short tries: iso-code doubles its pause at each one, and a lock let
+            // go meanwhile would stay unused for that long.
             let left = timeout
                 .saturating_sub(start.elapsed())
-                .min(Duration::from_millis(250));
+                .min(Duration::from_millis(30));
             match operation_lock(self.common(), left.as_millis().max(1) as u64, || {
                 self.validate_lock()
             }) {

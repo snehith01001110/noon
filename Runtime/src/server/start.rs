@@ -324,12 +324,12 @@ impl Server {
         workspace::clean_git(&mut command);
         let mut child = command.spawn()?;
         let mut input = child.stdin.take().unwrap();
+        let held = self.launches_first(identity.common());
         let result = writeln!(
             input,
             "{}",
-            json!({"repo":identity.root(),"workspace":session.workspace,"branch":session.branch,"repository_identity":identity,"atlas_owner_intent":owner})
+            json!({"repo":identity.root(),"workspace":session.workspace,"branch":session.branch,"repository_identity":identity,"atlas_owner_intent":owner,"hold":held})
         );
-        drop(input);
         let mut stderr = child.stderr.take().unwrap();
         let stdout = child.stdout.take().unwrap();
         let tx = self.tx.clone();
@@ -392,6 +392,8 @@ impl Server {
         let runner = Runner {
             child,
             input: None,
+            worker: Some(input),
+            held,
             preparing: true,
             locked: false,
             waiting: false,

@@ -17,7 +17,7 @@ use std::{
     io::{BufReader, Read, Write},
     os::unix::{fs::PermissionsExt, io::AsRawFd, process::CommandExt},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, Command, Stdio},
+    process::{ChildStdin, Command, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc, Arc,
@@ -102,6 +102,10 @@ use output::OUTPUT_BATCH_BYTES;
 mod setup;
 // SP6: the timed start, what earlier runtimes left, `tools.check`'s lane.
 mod startup;
+// A task's process, and whose turn the repository's lock is (#187).
+mod runner;
+use runner::Runner;
+pub use runner::HOLD;
 // The task-start path: `session.start`, its workspace and its launch.
 mod start;
 // XP6: preparing a task's copies of other projects.
@@ -183,48 +187,6 @@ fn agent_working(session: &Session) -> Option<&'static str> {
 struct GitWrite {
     cancel: Arc<AtomicBool>,
     thread: std::thread::JoinHandle<()>,
-}
-struct Runner {
-    child: Child,
-    input: Option<mpsc::SyncSender<Control>>,
-    preparing: bool,
-    /// SK2b: the workspace creator holds the project's lock (its checkout
-    /// runs); until then it waits its turn, under the queue's limit.
-    locked: bool,
-    /// SK2b: the creator found the lock held by other work and waits for it.
-    waiting: bool,
-    /// The supervisor's generation; 0 while the workspace is being created.
-    generation: u64,
-    resumes: u32,
-    since: Instant,
-    repository_identity: crate::repository_identity::Repository,
-    owner_intent: iso_code::restricted::OwnerIntent,
-}
-impl Drop for Runner {
-    fn drop(&mut self) {
-        if self.preparing {
-            // Unreaped worker in its own process group; no persisted PID is used.
-            unsafe {
-                libc::kill(-(self.child.id() as i32), libc::SIGKILL);
-            }
-        } else {
-            // Closing the control pipe tells the independent PTY owner to terminate its child.
-            self.input.take();
-        }
-        // PTY supervisors have a 750ms escalation and bounded output drain.
-        let deadline = Instant::now() + Duration::from_secs(3);
-        loop {
-            if matches!(self.child.try_wait(), Ok(Some(_))) {
-                break;
-            }
-            if Instant::now() >= deadline {
-                let _ = self.child.kill();
-                let _ = self.child.wait();
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
 }
 /// What a task says that ended because Noon did.
 const SHUT_DOWN: &str = "Noon shut down; workspace retained. Launch a new session when ready.";
@@ -1322,6 +1284,8 @@ impl Server {
         let mut runner = Runner {
             child,
             input: None,
+            worker: None,
+            held: false,
             preparing: false,
             locked: true,
             waiting: false,
@@ -2985,6 +2949,7 @@ pub fn run() -> Result<()> {
         server.settle_setups();
         server.ticks();
         server.time_out_preparations()?;
+        server.order_checkouts();
         server.terminal_waits_due();
         crate::health::turn(what.as_deref().map(|what| (what, handled)), tail.elapsed());
     }
