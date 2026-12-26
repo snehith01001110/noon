@@ -43,6 +43,8 @@ IDENTITY=${ATLAS_SIGNING_IDENTITY:-Developer ID Application: Snehith Nayak (68YA
 TEAM=${ATLAS_DEVELOPER_TEAM:-68YAY3V65J}
 NOTARY_PROFILE=${ATLAS_NOTARY_PROFILE:-atlas-notary}
 export PATH="/opt/homebrew/bin:$PATH"
+# Match the preflight's compiler when building or running the regression by hand.
+export RUSTC=rustc
 # The app's version and the source commit, for file names.
 version() { /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist"; }
 short() { git -C "$SOURCE" rev-parse --short=7 HEAD; }

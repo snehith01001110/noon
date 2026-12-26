@@ -69,8 +69,11 @@ def main_checkout():
 
 
 def release_environment():
-    return {k: v for k, v in os.environ.items()
-            if not k.startswith(('GIT_TRACE2', 'ATLAS_')) and k not in ('TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID')}
+    clean = {k: v for k, v in os.environ.items()
+             if not k.startswith(('GIT_TRACE2', 'ATLAS_')) and k not in ('TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID')}
+    # Use the same compiler as the target probe, even if Cargo has a configured override.
+    clean['RUSTC'] = 'rustc'
+    return clean
 
 
 def check_dependencies(commit, *, mac_source=None):

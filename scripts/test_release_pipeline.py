@@ -642,13 +642,16 @@ class PipelineTests(unittest.TestCase):
         dispatch.assert_not_called()
 
     def test_mac_preflight_checks_the_release_build_environment(self):
-        with mock.patch.dict(os.environ, {'ATLAS_RUST_TOOLCHAIN': 'terminal-only', 'RUSTUP_TOOLCHAIN': 'pinned'}), \
+        overrides = {'ATLAS_RUST_TOOLCHAIN': 'terminal-only', 'RUSTUP_TOOLCHAIN': 'pinned', 'RUSTC': '/usr/bin/false',
+                     'CARGO_BUILD_RUSTC': '/usr/bin/false'}
+        with mock.patch.dict(os.environ, overrides), \
                 mock.patch.object(ready, 'said', return_value=(1, 'missing Rust target')) as said:
             with self.assertRaisesRegex(Stop, 'missing Rust target'):
                 pipeline.check_dependencies('c' * 40, mac_source=self.folder)
         self.assertEqual(said.call_args.args[-2:], ('--mac-release-source', self.folder))
         self.assertEqual(said.call_args.kwargs['env']['RUSTUP_TOOLCHAIN'], 'pinned')
         self.assertNotIn('ATLAS_RUST_TOOLCHAIN', said.call_args.kwargs['env'])
+        self.assertEqual(said.call_args.kwargs['env']['RUSTC'], 'rustc')
 
     def test_release_requires_standard_libraries_for_linux_and_ios(self):
         source = Path(self.folder).resolve()
