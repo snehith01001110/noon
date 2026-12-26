@@ -186,9 +186,10 @@ If the helper is from a newer Noon, update Noon on this Mac; Noon leaves that
 helper running. For a legacy or unknown helper version, finish its tasks, choose
 **Stop Noon's helper**, then reconnect to update it.
 
-Remove a computer's projects and finish its tasks before **Remove Host…**. Normally this forgets the saved
-connection. **Also remove ~/.noon** permanently removes the helper, history and
-settings, after its workspaces have been cleaned up. It needs a connection.
+Remove a computer's projects and finish its tasks before **Remove Host…**. It forgets the saved
+connection and, unless you turn off **Also remove ~/.noon**, permanently removes the
+helper, history and settings there, after its workspaces have been cleaned up. That needs
+a connection; to forget a computer you can't reach, turn it off and the files stay.
 There is no recovery copy. An interrupted removal can leave an old hidden
 `.noon-removing-…` folder in the home folder; keep it until you've checked
 what remains.
@@ -997,7 +998,8 @@ copy its ID or message.
 ## Removing tasks and projects
 
 - **Removing a task deletes it:** its workspace, its branch, its Git
-  registration and its history in Noon. If it holds work that is nowhere else,
+  registration, its history in Noon and its agent's conversation (the Claude Code
+  or Codex files for that workspace). If it holds work that is nowhere else,
   Noon first says how much ("3 commits and 2 uncommitted files") and asks; to
   keep that work, cancel, then merge or push it. Commits on another branch or
   pushed to a remote don't count as lost. There is no undo. A running task is
@@ -1141,9 +1143,10 @@ and what it says when a map is partial.
 - **Local data:** Noon keeps project and task records, drafts, terminal
   output and operation records in its local application data. Workspaces are
   local Git worktrees that share your repository's objects.
-- **What removing and uninstalling keep:** removing a task or project, or
+- **What removing and uninstalling keep:** removing a project, or
   deleting the app, doesn't erase those records, your repositories or kept
-  workspaces. To remove everything Noon keeps, choose Noon → Remove All
+  workspaces. To remove everything Noon keeps, and the Claude Code and Codex
+  conversations of its tasks, choose Noon → Remove All
   Noon Data… before deleting the app.
 - **Time Machine** skips task workspaces and the map's caches, so backups
   don't copy your repository once per task. A workspace's commits live in

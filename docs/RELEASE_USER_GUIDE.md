@@ -8,21 +8,66 @@ where each version's SHA-256 checksum is listed. Support:
 
 ## 0.8.0 release notes
 
-- **SSH terminals show recent output sooner.** When you return to a terminal
-  with a lot of new output, Noon shows the latest screen while it fills in the
-  older output. Terminal traffic uses a separate channel within the same SSH
-  connection. Switching away pauses polling while the agent keeps running.
-- **Run a waiting SSH helper update from the terminal.** If a helper update
-  had to wait while your sessions were active, choose **Update Now…** in the
-  terminal notice to see what needs to stop before updating.
-- **Noon now uses two relays on separate hosts for iPhone connections.** If one
-  is unavailable, a paired iPhone can reconnect through the other. The Mac keeps
-  the relay routes existing pairings may still use while they move over.
-- **Folder setup gives clearer Git guidance.** Noon identifies repositories
-  inside the folder and explains when a leftover `.git` entry or a repository
-  without a first commit needs attention.
-- **The task box remembers its project** after you reopen Noon, with the model
-  and effort saved for it.
+Noon 0.8.0 lets you give agents images and files, makes tasks on a computer you
+reach over SSH much quicker to type in, and starts several tasks at once with
+less waiting.
+
+**Give agents images and files**
+- **Paste, drop or pick files for a new task,** up to 10 files, 20 MB each and
+  50 MB together. They're copied to the task's computer, over SSH too, and never
+  into your project. Claude Code and Codex are told where they are.
+- **Drop files on a running task's terminal,** or press ⌘V there with a screenshot
+  copied. Their paths appear in the agent's input. Nothing is sent until you press
+  Return.
+
+**Computers over SSH**
+- **Typing keeps up while other agents are busy,** on slow connections too.
+- **Recent output shows first.** When you open or return to a terminal with a lot of
+  output, Noon shows the latest part while it fills in the rest.
+- **Update Now…** appears in the terminal when a helper update is waiting for your
+  tasks to finish. It names what has to stop before you decide.
+- **A task that can't start because its computer is disconnected says so,** and names
+  the computer. What you wrote is kept.
+
+**Starting tasks**
+- **Tasks started together wait less for each other.** One that's ready no longer
+  waits while the next one's workspace is made.
+- **The task box remembers its project** after you reopen Noon, with the model and
+  effort saved for it.
+- **Adding a folder gives clearer Git guidance.** Noon names repositories inside the
+  folder and says when a leftover `.git` or a repository without a first commit
+  needs attention.
+- **The old area picker is gone from New Task.** Choose the map's systems instead.
+  Areas you chose for earlier tasks still show.
+
+**Files and tabs**
+- **Drag tabs into the order you want.** Map stays first, and the order is kept.
+- **The Explorer follows the file you're looking at.**
+- **Go to Definition finds more names,** such as a lambda's parameters.
+
+**Removing things**
+- **Removing a task now deletes its agent's conversation too:** the Claude Code or
+  Codex files for that task's workspace. You can't undo it. Remove All Noon Data does
+  the same for every task. A task whose workspace Noon freed by itself keeps its
+  conversation until you remove the task.
+- **Remove Host… now deletes Noon's files on that computer** unless you turn that
+  off. If it can't be reached, Noon asks you to reconnect or keep the files.
+- **Each task has its own temporary folder,** deleted with it.
+- **Remove All Noon Data also turns off Open at Login.**
+
+**iPhone**
+- **Connections go through two relays run by Noon,** on separate computers. If one is
+  down, your iPhone can reconnect through the other. Noon keeps the relays your paired
+  iPhones already use until they've moved.
+
+**Fixes**
+- Noon opens again after a power loss that left its database's files out of step.
+- Agents are told when Noon couldn't list another task's changes, instead of hearing
+  that nobody changed a file.
+- Reading Changes no longer touches the Git index an agent is using.
+- What agents started ends with Noon if Noon is quit by the system or its background
+  service goes away.
+- Noon's updater is now Sparkle 2.11.1, a security update.
 
 ## 0.7.0 release notes
 
