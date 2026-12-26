@@ -955,7 +955,7 @@ class RuntimeTests(unittest.TestCase):
     def test_cancel_during_checkout_preserves_partial_workspace(self):
         (self.repo/'.gitattributes').write_text('README.md filter=slow\n')
         self.git('add','.gitattributes');self.git('commit','-qm','slow checkout fixture')
-        self.git('config','filter.slow.smudge','sleep 30; cat')
+        self.git('config','filter.slow.smudge','sleep 90; cat')  # past PATIENCE: Stop doesn't wait for it
         marker=self.root/'must-not-launch'
         session,_=self.launch(f'touch "{marker}"')
         workspace=Path(session['workspace'])

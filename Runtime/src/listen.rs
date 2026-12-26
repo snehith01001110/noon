@@ -800,10 +800,15 @@ mod tests {
             assert!(!writer.is_finished(), "the write didn't stall");
             std::thread::sleep(Duration::from_millis(5));
         }
+        let asked = Instant::now();
         assert!(clients.absent_for().is_none());
         let (other, _other_peer) = UnixStream::pair().unwrap();
         clients.admit(other).unwrap();
-        assert!(!writer.is_finished(), "a new client waited for the write");
+        // Half the write's own limit: behind the write, it takes all of it.
+        assert!(
+            asked.elapsed() < Duration::from_secs(10) && !writer.is_finished(),
+            "a new client waited for the write"
+        );
         drop(peer);
         writer.join().unwrap();
     }

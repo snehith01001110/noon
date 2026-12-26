@@ -53,11 +53,12 @@ class McpTests(facts.AgentFactsTests):
     def data_files(self):
         """Every file of the data folder but the runtime's own changing ones."""
         # branches-seen-v1.json: OG1's memory of each branch, forecast/ and
-        # forecast.json, the merges it tries between tasks: written by the runtime, at its own times.
+        # forecast.json, the merges it tries between tasks; architecture-v1/, the project's maps,
+        # late on a busy Mac: written by the runtime, at its own times.
         own = ('runtime.log', 'branches-seen-v1.json', 'forecast.json')
         return sorted(str(path.relative_to(self.directory)) for path in self.directory.rglob('*')
                       if path.is_file() and not path.name.startswith('atlas.sqlite3')
-                      and 'forecast' not in path.parts
+                      and not {'forecast', 'architecture-v1'} & set(path.parts)
                       and not any(name in path.name for name in own))
 
     def test_the_protocol_and_each_tool_over_stdio(self):
@@ -157,23 +158,13 @@ class McpTests(facts.AgentFactsTests):
 
     def test_killed_servers_leave_no_process_and_no_file(self):
         a, b, c = self.three_tasks()
-        # The runtime writes files of its own (a map, late on a busy Mac), and once in a
-        # while one lands meanwhile; what the servers leave is there every time.
-        for attempt in range(3):
-            before, deadline = self.data_files(), time.monotonic() + runtime.PATIENCE
-            while time.monotonic() < deadline:  # the maps of the three tasks still being written
-                time.sleep(2)
-                now = self.data_files()
-                if now == before:
-                    break
-                before = now
-            self.kill_fifty_servers(a)
-            after = self.data_files()
-            if after == before:
+        before, deadline = self.data_files(), time.monotonic() + runtime.PATIENCE
+        while time.monotonic() < deadline:  # what the three tasks' starts still write
+            time.sleep(2)
+            now = self.data_files()
+            if now == before:
                 break
-        self.assertEqual(after, before, 'a file appeared in the data folder')
-
-    def kill_fifty_servers(self, a):
+            before = now
         for n in range(50):
             process = self.server(a)
             self.ask(process, {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}})
@@ -188,6 +179,7 @@ class McpTests(facts.AgentFactsTests):
         listed = subprocess.run(['/bin/ps', '-A', '-o', 'pid=,command='], capture_output=True, text=True).stdout
         left = [line for line in listed.splitlines() if ' mcp --data-dir ' in line and str(self.directory) in line]
         self.assertEqual(left, [])
+        self.assertEqual(self.data_files(), before, 'a file appeared in the data folder')
 
 
 if __name__ == '__main__':
