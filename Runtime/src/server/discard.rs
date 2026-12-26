@@ -115,6 +115,7 @@ impl Server {
             if self.merging
                 || self.copies.task_of(id).is_some()
                 || self.git_writing(id)
+                || self.attaching(id)
                 || self.reconciling.values().any(|pending| pending == id)
                 || self.repository_operating(&session.project_id, false)
             {

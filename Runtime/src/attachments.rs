@@ -21,6 +21,7 @@ use std::{
 };
 
 mod given;
+pub mod later;
 pub use given::Given;
 
 pub const CAPABILITY: &str = "task_attachments_v1";
@@ -328,7 +329,12 @@ pub fn adopt(data: &Path, task: &str, list: &[Attachment]) -> Result<()> {
     }
     let source = uploads(data).join(task);
     let folder = folder(&crate::task_temp::prepare(data, task)?);
-    if crate::workspace_loss::folder_exists(&source)? {
+    if crate::workspace_loss::folder_exists(&source)?
+        && crate::workspace_loss::folder_exists(&folder)?
+    {
+        // AT4: it has its files; this is a later one's upload that was never finished.
+        remove_uploads(data, task)?;
+    } else if crate::workspace_loss::folder_exists(&source)? {
         // Only what the task lists: not the manifest, nor a file it left out.
         for item in fs::read_dir(&source)? {
             let item = item?;

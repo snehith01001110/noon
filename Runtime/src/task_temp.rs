@@ -38,7 +38,7 @@ fn alias_roots() -> [PathBuf; 2] {
     ]
 }
 
-fn short_path(data: &Path, id: &str) -> Result<PathBuf> {
+pub(crate) fn short_path(data: &Path, id: &str) -> Result<PathBuf> {
     let folder = prepare(data, id)?;
     let roots = alias_roots();
     if let Some(existing) = roots

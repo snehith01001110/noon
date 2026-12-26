@@ -10,7 +10,6 @@ pub struct Given {
     /// As the agent's `TMPDIR` names it (the short `/tmp` alias of this run).
     folder: PathBuf,
     here: Vec<Attachment>,
-    listed: bool,
 }
 
 impl Given {
@@ -22,7 +21,6 @@ impl Given {
         let here = |a: &&Attachment| matches!(super::size_of(&folder.join(&a.file)), Ok(Some(_)));
         Self {
             here: list.iter().filter(here).cloned().collect(),
-            listed: !list.is_empty(),
             folder,
         }
     }
@@ -56,16 +54,22 @@ impl Given {
         prompt
     }
 
+    /// AT4: `read_rules`, for the files a task gets later too: they are for a folder
+    /// that is there, so it is made, empty. What the agent put in its place stays.
+    pub fn rules_for_later(&self) -> Vec<String> {
+        if self.folder.is_absolute() {
+            let _ = crate::task_temp::private_directory(&self.folder);
+        }
+        self.read_rules()
+    }
+
     /// Claude Code's rules to read this folder without asking. A rule is compared
     /// with the path as it was named and with where it leads, so the alias and the
     /// real folder each need one. None when the path holds what a rule would read
     /// as its own: Claude Code then asks, which is safe. None either when the folder
     /// is a link: the agent can write beside it, and a resume would let it read
     /// wherever it made the link lead.
-    pub fn read_rules(&self) -> Vec<String> {
-        if !self.listed {
-            return vec![];
-        }
+    fn read_rules(&self) -> Vec<String> {
         let own = std::fs::symlink_metadata(&self.folder).is_ok_and(|m| m.is_dir());
         let temp = self.folder.parent().and_then(|t| t.canonicalize().ok());
         let Some(real) = temp.filter(|_| own).map(|temp| super::folder(&temp)) else {
@@ -195,7 +199,8 @@ mod tests {
         );
         assert!(rule(&real).starts_with("Read(//"));
         assert_eq!(Given::new(Some(&real), &list).read_rules(), [rule(&real)]);
-        assert!(Given::new(Some(&real), &[]).read_rules().is_empty());
+        // AT4: a task started without any has the rules too, for what it gets later.
+        assert_eq!(Given::new(Some(&real), &[]).read_rules(), [rule(&real)]);
         assert!(Given::new(None, &list).read_rules().is_empty());
         // The agent put a link in its place: never a rule for where that leads.
         for target in [root.clone(), PathBuf::from("/")] {

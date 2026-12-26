@@ -44,9 +44,10 @@ class AttachmentTests(unittest.TestCase):
         stored = f'{number}-' + ''.join(c if c.isascii() and (c.isalnum() or c in '.-_') else '-' for c in name)
         return dict(file=stored, name=name, kind=kind, size=len(content), sha256=hashlib.sha256(content).hexdigest())
 
-    def put(self, task, attachment, content, offset, end=None, **call):
+    def put(self, task, attachment, content, offset, end=None, started=None, **call):
         data = base64.b64encode(content[offset:end]).decode()
-        return self.client.call('attachment.put', dict(attachment, task=task, offset=offset, data=data), **call)
+        more = {} if started is None else dict(started=started)
+        return self.client.call('attachment.put', dict(attachment, task=task, offset=offset, data=data, **more), **call)
 
     def send(self, task, attachment, content):
         received, done = 0, False
@@ -165,8 +166,89 @@ class AttachmentTests(unittest.TestCase):
         session = self.client.call('session.start', start)
         self.wait_state(session['id'], {'running'})
         self.assertNotIn('attachments', self.sessions()[session['id']])
-        self.assertFalse(self.folder(session['id']).exists())
+        self.assertEqual(list(self.folder(session['id']).iterdir()), [])  # for what it gets later (AT4)
         self.finish(session['id'])
+
+    def later(self, task, name, content, kind='file', **call):
+        """Sends one file to a task that has started; the last reply."""
+        attachment, reply = self.attachment(1, name, content, kind), dict(received=0, done=False)
+        while not reply['done']:
+            at = reply['received']
+            reply = self.put(task, attachment, content, at, at + PIECE, started=True, **call)
+            if call.get('error'):
+                return reply
+        return reply
+
+    def test_a_started_task_takes_more_files(self):
+        # AT4: each goes under the next number, and the reply says where the agent finds it.
+        self.assertIn('later_attachments_v1', self.client.call('hello')['capabilities'])
+        files = self.two()
+        start = self.params([a for a, _ in files])
+        for attachment, content in files:
+            self.send(start['id'], attachment, content)
+        task = self.client.call('session.start', start)['id']
+        self.wait_state(task, {'running'})
+        log = os.urandom(2 * PIECE + 5)
+        reply = self.later(task, 'later.log', log)
+        self.assertEqual(os.path.basename(reply['path']), '3-later.log')
+        self.assertEqual(os.path.realpath(reply['path']), str((self.folder(task) / '3-later.log').resolve()))
+        self.assertNotIn(' ', reply['path'])
+        picture = self.later(task, 'Pasted image.png', PNG + b'other', 'image')
+        self.assertEqual(os.path.basename(picture['path']), '4-Pasted-image.png')
+        expected = {a['file']: c for a, c in files} | {'3-later.log': log, '4-Pasted-image.png': PNG + b'other'}
+        has = lambda: {p.name: p.read_bytes() for p in self.folder(task).iterdir()}
+        self.assertEqual(has(), expected)
+        self.assertEqual((self.folder(task) / '3-later.log').stat().st_mode & 0o777, 0o600)
+        self.assertFalse(self.uploads(task).exists())
+        # The reply was lost and the last piece comes again: the same file.
+        again = self.put(task, self.attachment(1, 'later.log', log), log, 2 * PIECE, started=True)
+        self.assertEqual(again, reply)
+        # An upload left unfinished gives way to another one.
+        self.assertFalse(self.put(task, self.attachment(1, 'half.bin', log), log, 0, PIECE, started=True)['done'])
+        self.assertTrue(self.later(task, 'whole.txt', b'whole')['path'].endswith('/5-whole.txt'))
+        expected['5-whole.txt'] = b'whole'
+        self.assertEqual(has(), expected)
+        # The record lists what came with the instructions; an ended task takes files too,
+        # and Resume and a restart keep them.
+        self.assertEqual(self.sessions()[task]['attachments'], start['attachments'])
+        self.finish(task)
+        self.assertTrue(self.later(task, 'ended.txt', b'ended')['path'].endswith('/6-ended.txt'))
+        expected['6-ended.txt'] = b'ended'
+        self.assertFalse(self.put(task, self.attachment(1, 'half.bin', log), log, 0, PIECE, started=True)['done'])
+        self.restart()
+        self.assertEqual(has(), expected)
+        self.assertFalse(self.uploads(task).exists())
+        self.assertEqual(self.client.call('session.resume', {'id': task})['state'], 'running')
+        self.assertEqual(has(), expected)
+        self.finish(task)
+        self.remove(task)
+        self.nothing_left()
+        self.assertIn('was removed', self.later(task, 'gone.txt', b'gone', error=True))
+        self.nothing_left()
+
+    def test_a_started_task_keeps_the_limits_and_its_own_folder(self):
+        start = self.params([])
+        task = self.client.call('session.start', start)['id']
+        self.wait_state(task, {'running'})
+        self.assertIn("isn't a PNG", self.later(task, 'not.png', b'text', 'image', error=True))
+        for n in range(10):
+            self.later(task, f'{n}.txt', b'%d' % n)
+        self.assertIn('up to 10', self.later(task, 'more.txt', b'more', error=True))
+        self.assertEqual(len(list(self.folder(task).iterdir())), 10)
+        # Counted over the folder, whoever wrote there.
+        for path in self.folder(task).iterdir():
+            path.unlink()
+        with (self.folder(task) / 'large').open('wb') as large:
+            large.truncate(50 * 1024 * 1024 - 3)
+        self.assertIn('50 MB', self.later(task, 'more.txt', b'more', error=True))
+        # The agent put a link in the folder's place: nothing is written where it leads.
+        self.folder(task).rename(self.folder(task).with_name('moved'))
+        elsewhere = self.root / 'elsewhere'
+        elsewhere.mkdir(mode=0o700)
+        self.folder(task).symlink_to(elsewhere)
+        self.assertTrue(self.later(task, 'more.txt', b'more', error=True))
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        self.finish(task)
 
     def test_an_upload_is_checked(self):
         task = str(uuid.uuid4())

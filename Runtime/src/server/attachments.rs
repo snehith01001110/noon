@@ -42,6 +42,9 @@ impl Server {
             sha256: String,
             offset: u64,
             data: String,
+            /// AT4: for a task that has started, not one about to.
+            #[serde(default)]
+            started: bool,
         }
         let p = Put::deserialize(&request.params)?;
         let task = crate::ids::Uuid::parse_str(&p.task)?.to_string();
@@ -52,7 +55,8 @@ impl Server {
             size: p.size,
             sha256: p.sha256,
         };
-        if self.db.has_session(&task)? {
+        let given = p.started.then(|| self.started_with(&task)).transpose()?;
+        if given.is_none() && self.db.has_session(&task)? {
             // The start's reply was lost and the client sends again: it has them.
             if self.db.session(&task)?.attachments.contains(&attachment) {
                 return Ok(Some(json!({"received": attachment.size, "done": true})));
@@ -86,8 +90,23 @@ impl Server {
                     let bytes = base64::engine::general_purpose::STANDARD
                         .decode(encoded.as_bytes())
                         .context("data must be standard base64")?;
-                    let received = attachments::put(&data, &task, &attachment, offset, &bytes)?;
-                    Ok(serde_json::to_value(received)?)
+                    Ok(match given {
+                        Some(given) => serde_json::to_value(attachments::later::put(
+                            &data,
+                            &task,
+                            &given,
+                            &attachment,
+                            offset,
+                            &bytes,
+                        )?)?,
+                        None => serde_json::to_value(attachments::put(
+                            &data,
+                            &task,
+                            &attachment,
+                            offset,
+                            &bytes,
+                        )?)?,
+                    })
                 }))
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("Saving ended unexpectedly")));
                 let _ = tx.send(Message::FileWrite(done, Response::new(reply_id, result)));
@@ -102,6 +121,32 @@ impl Server {
             },
         );
         Ok(None)
+    }
+
+    /// AT4: the files a task was started with, if it can take more.
+    fn started_with(&self, task: &str) -> Result<Vec<Attachment>> {
+        if !self.db.has_session(task)? {
+            bail!("This task was removed; files can't be added to it");
+        }
+        let session = self.db.session(task)?;
+        if session.copy_of.is_some() || session.integration.is_none() {
+            bail!("Files go with tasks started with Claude Code or Codex");
+        }
+        if session.state == "preparing" {
+            bail!("This task is still starting; try again when its agent runs");
+        }
+        if session.archived
+            || self.discard_pending(task)?
+            || crate::workspace_cleanup_journal::fully_removed(&self.db.0, task)?
+        {
+            bail!("This task was removed; files can't be added to it");
+        }
+        Ok(session.attachments)
+    }
+
+    /// AT4: a file is being saved for this task.
+    pub(super) fn attaching(&self, task: &str) -> bool {
+        self.file_writes.contains_key(&key(task))
     }
 
     /// Before a start is saved, or made to wait: its files are all here.

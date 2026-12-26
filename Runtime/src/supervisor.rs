@@ -416,7 +416,7 @@ fn run_owned() -> Result<()> {
     match &mut observer {
         Some(Observer::Claude(o)) => {
             o.add_dirs(folders.clone());
-            o.allow(attached.read_rules());
+            o.allow(attached.rules_for_later());
         }
         Some(Observer::Codex(o)) => o.add_dirs(folders.clone()),
         None => {}

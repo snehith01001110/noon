@@ -121,4 +121,6 @@ pub const ALL: &[&str] = &[
     crate::file_bytes::CAPABILITY,
     // AT1: `attachment.put`, and `session.start` with `attachments`.
     crate::attachments::CAPABILITY,
+    // AT4: `attachment.put` for a task that has started.
+    crate::attachments::later::CAPABILITY,
 ];
