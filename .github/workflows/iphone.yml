@@ -1,6 +1,7 @@
 name: Release iPhone
 # One page for an iPhone app release, all of it here: the tests and the build, the
-# maintainer's Approve, then signing and the upload to TestFlight. Started by
+# maintainer's Approve, then signing and the upload to App Store Connect, for TestFlight and
+# the App Store alike (submitting for review is the maintainer's click there). Started by
 # scripts/release/iphone.py. The keys are the `release` environment's secrets, which only
 # the last job names. See docs/RELEASE_PACKAGING.md.
 run-name: ${{ inputs.rehearsal && 'Rehearsal' || 'Release' }} iPhone ${{ inputs.version }} (${{ inputs.build }})
@@ -96,10 +97,10 @@ jobs:
           name: iphone-archive
           path: build/iphone/Noon.xcarchive.tar
           if-no-files-found: error
-  testflight:
+  upload:
     # Waits for the maintainer's Approve. Only then does a machine get the keys, and it runs
     # Apple's tools and iphone_build.py alone, on the archive built above.
-    name: Your approval, then TestFlight
+    name: Your approval, then App Store Connect
     needs: [tests, build]
     runs-on: xcode-27
     timeout-minutes: 60

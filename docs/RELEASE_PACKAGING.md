@@ -127,7 +127,7 @@ this Mac for its 15 minutes.
 
 ## The iPhone app's release
 
-All on GitHub, for TestFlight, once `main`'s iPhone project has a new build number
+All on GitHub, once `main`'s iPhone project has a new build number
 (`CURRENT_PROJECT_VERSION` in `noon-phone/NoonPhone.xcodeproj`). Only the command that
 starts it runs here; no Mac has to stay on:
 
@@ -147,8 +147,17 @@ The keys are secrets of the `release` environment, which opens only to a run on 
 the user approved: an Apple Distribution certificate, three profiles and an App Store
 Connect key ([TESTFLIGHT.md](TESTFLIGHT.md), "The keys on GitHub"). Only the last job
 names them; it builds nothing and runs no package's code. The Mac app's keys, Sparkle's
-above all, stay on the Mac. Apple then processes the build, and App Store Connect may ask
-the user its encryption question.
+above all, stay on the Mac.
+
+One upload serves TestFlight and the App Store: once Apple processed it, the build is in
+TestFlight and can be chosen for the App Store version. Submitting it for review and
+releasing it are the user's clicks in App Store Connect, never an agent's.
+
+`iphone_build.py` refuses an app, before the approval and again once signed, that is for
+more than the iPhone, that doesn't answer the encryption question with NO, that names a
+private call (`sendmsg_x`, `recvmsg_x`), or that uses something on
+[Apple's list](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)
+without a reason in the `PrivacyInfo.xcprivacy` of the same bundle: an extension needs its own.
 
 ## Build and inspect
 

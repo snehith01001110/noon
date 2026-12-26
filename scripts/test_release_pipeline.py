@@ -528,6 +528,54 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(build.signed_problems(build.rights_for('NoonPhone', build.BUNDLE), 'NoonPhone', build.BUNDLE),
                         'notifications for development are not for the store')
 
+    def test_what_the_app_store_would_refuse_in_the_iphone_app(self):
+        build = iphone_build
+        info = {'UIDeviceFamily': [1], 'ITSAppUsesNonExemptEncryption': False}
+        self.assertEqual(build.store_problems(info), [])
+        self.assertEqual(build.store_problems({'UIDeviceFamily': [1]}, f'{build.BUNDLE}.card'), [])
+        for changed in ({'UIDeviceFamily': [1, 2]}, {'UIDeviceFamily': None}, {'ITSAppUsesNonExemptEncryption': True},
+                        {'ITSAppUsesNonExemptEncryption': None}):
+            self.assertEqual(len(build.store_problems({**info, **changed})), 1, changed)
+        self.assertIs(plistlib.loads((ROOT / 'noon-phone/NoonPhone-Info.plist').read_bytes())['ITSAppUsesNonExemptEncryption'], False)
+
+        ours = plistlib.loads((ROOT / 'noon-phone/NoonPhone/PrivacyInfo.xcprivacy').read_bytes())
+        calls = build.called('_stat\n_fstat\n_OBJC_CLASS_$_NSUserDefaults\n_nw_path_get_status\n',
+                             'Contents of (__TEXT,__objc_methname) section\n0x0000000100 init\n')
+        self.assertEqual(build.call_problems('Noon', b'', calls, ours), [])
+        self.assertEqual(len(build.call_problems('Noon', b'', calls, {})), 2, 'files and settings')
+        unexplained = {'NSPrivacyAccessedAPITypes': [{**entry, 'NSPrivacyAccessedAPITypeReasons': []}
+                                                     for entry in ours['NSPrivacyAccessedAPITypes']]}
+        self.assertEqual(len(build.call_problems('Noon', b'', calls, unexplained)), 2)
+        for private in (b'sendmsg_x', b'recvmsg_x'):
+            self.assertIn(private.decode(), build.call_problems('Noon', b'\0' + private + b'\0', set(), ours)[0])
+        for symbols, methods in (('_mach_absolute_time', ''), ('_statfs', ''), ('_NSURLVolumeTotalCapacityKey', ''),
+                                 ('', '0x01 systemUptime'), ('', '0x01 activeInputModes')):
+            self.assertEqual(len(build.call_problems('Noon', b'', build.called(symbols, methods), ours)), 1, symbols + methods)
+        self.assertEqual(build.call_problems('Noon', b'', {'getattrlist'}, ours), [], 'a reason for file times covers it')
+
+    def test_every_program_in_the_iphone_app_is_looked_at(self):
+        build, app = iphone_build, Path(self.folder) / 'Noon.app'
+        program = b'\xcf\xfa\xed\xfe'
+        for folder, bundle, _, _ in build.PARTS:
+            (app / folder).mkdir(parents=True, exist_ok=True)
+            (app / folder / 'Info.plist').write_bytes(plistlib.dumps(
+                {'UIDeviceFamily': [1], 'ITSAppUsesNonExemptEncryption': False}))
+            (app / folder / 'Program').write_bytes(program)
+        (app / 'PrivacyInfo.xcprivacy').write_bytes((ROOT / 'noon-phone/NoonPhone/PrivacyInfo.xcprivacy').read_bytes())
+
+        def look(uses):
+            def run(*command, **options):
+                part = Path(command[-1]).parent.name
+                return f'_{uses[part]}\n' if command[1] == 'nm' and part in uses else ''
+            with mock.patch.object(build, 'run', run):
+                return build.inspect(app)
+        self.assertEqual(look({'Noon.app': 'stat'}), [])
+        problems = look({'NoonCard.appex': 'stat'})
+        self.assertEqual(len(problems), 1, 'the app\'s reasons don\'t cover an extension')
+        self.assertIn('NoonCard.appex', problems[0])
+        (app / 'PlugIns/NoonAlerts.appex/Program').write_bytes(b'not a program')
+        self.assertIn('only 2 programs', look({})[0])
+
     def test_the_upload_sends_only_what_was_approved(self):
         build, keys = iphone_build, {'APPLE_API_KEY': 'key', 'APPLE_API_KEY_ID': 'ID', 'APPLE_API_ISSUER': 'issuer'}
 
@@ -564,7 +612,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_only_the_approved_job_names_the_iphone_s_keys(self):
         workflow = (ROOT / '.github/workflows/iphone.yml').read_text()
-        jobs, approved = workflow.split('\n  testflight:\n')
+        jobs, approved = workflow.split('\n  upload:\n')
         self.assertNotIn('secrets.', jobs)
         self.assertNotIn('environment:', jobs)
         self.assertIn('\n    needs: [tests, build]\n', approved)

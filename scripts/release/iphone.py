@@ -6,7 +6,8 @@
 
 It starts the "Release iPhone" workflow on origin's `main`, whose Xcode project names the
 version and the build, and says where its page is. There GitHub runs the tests and builds
-the app; once the user approved, it signs the app and uploads it to TestFlight. This
+the app; once the user approved, it signs the app and uploads it to App Store Connect, for
+TestFlight and the App Store alike. Submitting it for review is the user's click there. This
 computer isn't needed after that. After a failure: "Re-run failed jobs" on the page, or a
 new build number when the source changes. `--rehearsal` does it all but the upload."""
 import argparse
@@ -23,7 +24,7 @@ BY_HAND = [1]
 
 
 def next_build(named, uploaded):
-    """The project's (version, build), if TestFlight can take it after `uploaded` builds."""
+    """The project's (version, build), if App Store Connect can take it after `uploaded` builds."""
     if len(named) != 1:
         raise Stop(f'the iPhone project names more than one version: {sorted(named)}')
     version, build = next(iter(named))

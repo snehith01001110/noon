@@ -22,8 +22,9 @@ The home-screen name stays "Noon" whatever the store's name is.
 
 ## Your declarations
 
-- **Encryption** (asked for each build). The app uses standard published algorithms
-  (TLS 1.3 and QUIC, through iroh) in addition to Apple's own. Leave France out of the
+- **Encryption** (answered NO in the app's Info.plist, so it isn't asked for each build).
+  The app uses standard published algorithms (TLS 1.3 and QUIC, through iroh) in addition
+  to Apple's own. Leave France out of the
   app's countries for now: offering it there with this needs a French declaration.
   Apple also says a yearly self-classification report to the U.S. government may be due.
 - **App privacy: declare Device ID,** for App Functionality, not linked to the user, not

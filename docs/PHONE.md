@@ -840,9 +840,9 @@ In the app: a Licenses screen (`Licenses.json`, written and checked by
 `scripts/generate-notices.py`: noon-link's iOS graph, SwiftTerm and Rust's standard
 library) and
 `PrivacyInfo.xcprivacy` (no tracking; saved settings `CA92.1` for the text size, file
-timestamps `C617.1` for the `stat` calls of Rust's standard library and SwiftTerm). After a
-dependency change, look again for calls that need a reason:
-`xcrun nm -u <Noon.app>/Noon`.
+timestamps `C617.1` for the `stat` calls of Rust's standard library and SwiftTerm). The
+release refuses a build that uses more than it declares, or a private call
+(`iphone_build.py`; RELEASE_PACKAGING.md, "The iPhone app's release").
 
 Internal testers (people in the App Store Connect team) need steps 1 to 3 and an
 upload (7). Outside testers need a review by Apple first, and so steps 4 to 6 too
@@ -854,14 +854,14 @@ The words to paste are in [TESTFLIGHT.md](TESTFLIGHT.md).
 The maintainer's, in App Store Connect:
 
 1. **An app record** for `dev.thenoonlight.noon`.
-2. **Encryption.** The app doesn't answer in its Info.plist: App Store Connect asks
-   for each build. It uses standard published algorithms (TLS 1.3 through iroh) that
+2. **Encryption.** `ITSAppUsesNonExemptEncryption` is NO in its Info.plist (the
+   maintainer's answer, December 25), so App Store Connect doesn't ask. It uses standard published algorithms (TLS 1.3 through iroh) that
    aren't Apple's, for which Apple asks for no document unless the app is offered in
    France, which needs a French declaration
    ([Apple's table](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption)).
    Apple also says a yearly self-classification report to the U.S. government may be
-   due. Both are the maintainer's to settle; `ITSAppUsesNonExemptEncryption` can then
-   be set to end the question.
+   due, which is the maintainer's to settle. Offering the app in France, or adding
+   encryption of our own, changes the answer.
 3. **Privacy answers.** Noon has no analytics or account, and what is typed and shown
    is encrypted between the phone and the Mac. The relay sees both IP addresses, the
    device keys and connection times; whose relay it is decides the answer (n0's
