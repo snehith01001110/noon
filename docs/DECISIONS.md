@@ -93,7 +93,8 @@ separate hosts ([AS2](https://github.com/snehith01001110/noon/issues/217)).
 - The repository is public at github.com/snehith01001110/noon (Apache-2.0).
 - `main` is protected on GitHub (ruleset 27432917: a pull request the code owner
   approves, no force-push or deletion); the admin, and agents pushing as them,
-  bypass it. Outside contributors' workflow runs wait for approval.
+  bypass it. Nobody else has write access: anyone but the user is a contributor (the
+  user's decision, December 25). Outside contributors' workflow runs wait for approval.
 - The hosted fast gate runs on pull requests and by hand; the local gate still
   runs before every merge. `gh workflow run runtime.yml --ref <branch>` runs the
   release's tests on any branch.
