@@ -102,7 +102,7 @@ struct NewTaskView: View {
             store.rememberAgentOptions(options, projectID: key, agent: taskAgent.name)
         }
         let after = connection.startAfterAvailable && runningTasks.contains { $0.id == startAfter } ? startAfter : nil
-        store.sendTask(agent: taskAgent, title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext,
+        store.sendTask(from: .sheet, agent: taskAgent, title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext,
                       also: alsoShown ? also : [], options: options, after: after)
     }
     private func loadOptions() {
@@ -254,10 +254,15 @@ struct NewTaskView: View {
             if skills.showing { SkillSuggestionList(model: skills).atlasPanel() }
             // Above the text: under it, it could be scrolled out of sight.
             AttachmentProblemLine(projectID: projectID)
+            if attachments.sender == .box {
+                Text("Another task’s files are being copied. You can run this one when it has started.")
+                    .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            }
             VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
-                AttachmentChips(attachments: attachments)
+                // While the box sends, the chips are its task's.
+                if attachments.sender != .box { AttachmentChips(attachments: attachments) }
                 PromptEditor(text: $title, canSubmit: canSubmit, focusOnAppear: true, onSubmit: submitTask, hooks: skills.hooks,
-                             attaching: AttachmentPasteboard.hooks(attachments) { dropping = $0 }, editable: !attachments.isSending)
+                             attaching: AttachmentPasteboard.hooks(attachments) { dropping = $0 }, editable: attachments.sender != .sheet)
                     .frame(height: 130)
             }
                 .atlasPanel()
@@ -406,11 +411,11 @@ struct NewTaskView: View {
     /// PL20: in the sheet's one button row (bottom right; Run is the primary one).
     @ViewBuilder private var buttons: some View {
         // SK3: while suggestions show, Escape closes them first (the editor takes it).
-        Button("Cancel") { attachments.stopSending(); store.runtimeError = nil; dismiss() }.keyboardShortcut(skills.showing ? nil : .cancelAction)
+        Button("Cancel") { if attachments.sender == .sheet { attachments.stopSending() }; store.runtimeError = nil; dismiss() }.keyboardShortcut(skills.showing ? nil : .cancelAction)
         Button("Save Draft") { store.saveDraft(title: title, provider: taskAgent.name, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
             .disabled(!canSave)
             .help(attachments.isEmpty ? "" : TaskAttachments.notHere)
-        if attachments.isSending { AttachmentUploadButton(attachments: attachments) }
+        if attachments.sender == .sheet { AttachmentUploadButton(attachments: attachments) }
         Button("Run with \(taskAgent.name)") { submitTask() }
             .buttonStyle(.atlasProminent)
             .disabled(!canSubmit)

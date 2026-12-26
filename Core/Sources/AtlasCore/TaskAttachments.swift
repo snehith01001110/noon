@@ -133,6 +133,7 @@ public enum TaskAttachments {
     public static func changed(_ name: String) -> String {
         "“\(shownName(name))” was moved, deleted or changed since you attached it. Remove it, or attach it again."
     }
+    public static func tooLate(_ name: String) -> String { "“\(shownName(name))” came after the task was sent, so it wasn’t attached." }
     /// The project's computer can't take attachments; `host` is nil for this Mac.
     public static func unavailable(host: String?) -> String {
         host.map { "Noon’s helper on \($0) is older than this Noon and can’t take attachments yet." }

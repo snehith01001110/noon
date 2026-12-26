@@ -20,7 +20,7 @@ import AtlasCore
 
     /// Starts a task from the box or the sheet, with the files attached there. The upload
     /// doesn't hold `busy`: the rest of the window stays usable.
-    func sendTask(agent: AgentChoice, title: String, projectID: UUID?, requestedScope: TaskScope? = nil,
+    func sendTask(from sender: ComposerAttachments.Sender, agent: AgentChoice, title: String, projectID: UUID?, requestedScope: TaskScope? = nil,
                   requestedContext: ArchitectureTaskContext? = nil, also: [String] = [], options: AgentOptions? = nil,
                   after: String? = nil, onStarted: (() -> Void)? = nil) {
         guard !attachments.isEmpty else {
@@ -30,11 +30,11 @@ import AtlasCore
         }
         guard let projectID, attachmentsAllowStart(projectID: projectID) else { return }
         runtimeError = nil
-        attachments.send({ [weak self] files, ids in
+        attachments.send(from: sender, { [weak self] files, ids in
             guard let self else { return }
             guard let start = taskStart(agent: agent, title: title, projectID: projectID, requestedScope: requestedScope,
                                         requestedContext: requestedContext, also: also, options: options, after: after,
-                                        attached: files.map(\.attachment), onStarted: { [weak self] in
+                                        attached: files.map(\.attachment), fromSheet: sender == .sheet, onStarted: { [weak self] in
                 self?.attachments.remove(ids)
                 onStarted?()
             }) else { return }

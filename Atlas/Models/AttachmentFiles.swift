@@ -18,7 +18,7 @@ enum AttachmentFiles {
         var name: String {
             switch self { case .file(let url), .promised(let url): url.lastPathComponent; case .picture(_, let name): name }
         }
-        func discard() { if case .promised(let url) = self { try? FileManager.default.removeItem(at: url) } }
+        func discard() { if case .promised(let url) = self { AttachmentFiles.remove(url) } }
     }
     /// The file as it was when it was attached: another stamp at Return is another file.
     struct Stamp: Equatable, Sendable {
@@ -62,6 +62,18 @@ enum AttachmentFiles {
     @discardableResult static func makeFolder() throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         return folder
+    }
+    /// One app's dropped files: `remove` takes the folder with the last of them.
+    static func makeDropFolder() throws -> URL {
+        let drop = try makeFolder().appendingPathComponent("drop-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: drop, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        return drop
+    }
+    /// A file Noon wrote, or was given in its own folder.
+    static func remove(_ url: URL) {
+        try? FileManager.default.removeItem(at: url)
+        let parent = url.deletingLastPathComponent()
+        if parent.lastPathComponent.hasPrefix("drop-") { rmdir(parent.path) }
     }
     private static func write(_ data: Data, extension ending: String) throws -> URL {
         try makeFolder()

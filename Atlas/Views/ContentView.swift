@@ -500,7 +500,7 @@ private struct QuickTaskComposer: View {
     private func sendQuickTask() {
         guard canSendQuickTask else { return }
         let submitted = draft.text
-        store.sendTask(agent: agent, title: submitted, projectID: projectID, also: draft.alsoOff ? [] : also.map(\.id)) {
+        store.sendTask(from: .box, agent: agent, title: submitted, projectID: projectID, also: draft.alsoOff ? [] : also.map(\.id)) {
             if draft.text == submitted { draft.text = "" }
             draft.alsoOff = false
         }
@@ -523,7 +523,7 @@ private struct QuickTaskComposer: View {
                 PromptEditor(text: $draft.text, placeholder: placeholder, canSubmit: canSendQuickTask, focusRequest: draft.focusRequest,
                              onSubmit: sendQuickTask, onHeightChange: { editorHeight = $0 }, onFocusChange: { focused = $0 },
                              inset: Self.editorInset, hooks: skills.hooks,
-                             attaching: AttachmentPasteboard.hooks(attachments) { dropping = $0 }, editable: !attachments.isSending)
+                             attaching: AttachmentPasteboard.hooks(attachments) { dropping = $0 }, editable: attachments.sender != .box)
                     .frame(height: editorHeight)
                 HStack(spacing: AtlasTheme.Space.s) {
                     // Fits a narrow sidebar: the agent chip drops its name, then the

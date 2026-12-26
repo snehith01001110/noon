@@ -93,7 +93,7 @@ import Foundation
     /// before it starts (AT3: `attached`). Nil, with the reason said, when it can't start.
     func taskStart(agent requested: AgentChoice, title: String, projectID requestedProjectID: UUID?, requestedScope: TaskScope?,
                    requestedContext: ArchitectureTaskContext?, also: [String], options: AgentOptions?, after: String?,
-                   attached: [TaskAttachment] = [], onStarted: (() -> Void)?) -> (sessionID: String, launch: @MainActor () -> Void)? {
+                   attached: [TaskAttachment] = [], fromSheet: Bool? = nil, onStarted: (() -> Void)?) -> (sessionID: String, launch: @MainActor () -> Void)? {
         let destination = requestedProjectID ?? selectedProjectID
         let projectID = destination.uuidString.lowercased()
         guard let project = projects.first(where: { $0.id == destination }), !project.isDemo, requested.available else { return nil }
@@ -125,7 +125,7 @@ import Foundation
         launchIDs[submission] = ids
         let (draftID, sessionID) = ids
         // A sheet opened while files were copied for a task of the box stays open.
-        let sheetShown = showNewTask
+        let sheetShown = fromSheet ?? showNewTask
         return (sessionID, { [self] in
         // PL1: Return, for the start's stamps (once per task).
         PerformanceLog.shared.taskStartBegan(sessionID)

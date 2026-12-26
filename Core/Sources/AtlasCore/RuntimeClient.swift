@@ -451,7 +451,7 @@ public final class RuntimeClient: @unchecked Sendable {
                         continuation.resume(throwing: RuntimeFailure("This version of Noon can’t save files. Reinstall Noon.", code: "not_sent")); return
                     }
                     guard !fileWriteRequests.values.contains(fileWriteKey) else {
-                        continuation.resume(throwing: RuntimeFailure("This file is still being saved. Wait for it to finish.", code: "not_sent")); return
+                        continuation.resume(throwing: RuntimeFailure(method == "attachment.put" ? "The files are still being copied. Try again in a moment." : "This file is still being saved. Wait for it to finish.", code: "not_sent")); return
                     }
                 }
                 if let repositoryProject {
@@ -539,7 +539,7 @@ public final class RuntimeClient: @unchecked Sendable {
                             : "The Git change is taking longer than expected. Changes will show the result."
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure(message, code: "local_timeout"))
                     } else if fileWriteKey != nil {
-                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Saving is taking longer than expected. The file updates when the save finishes.", code: "local_timeout"))
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure(method == "attachment.put" ? "Copying the files is taking longer than expected. Send again to continue." : "Saving is taking longer than expected. The file updates when the save finishes.", code: "local_timeout"))
                     } else if repositoryProject != nil {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the operation is taking longer than expected.", code: "local_timeout"))
                     } else if admittedArchitecture {

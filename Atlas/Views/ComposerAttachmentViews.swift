@@ -102,7 +102,7 @@ extension View {
     func attachmentDrops(_ attachments: ComposerAttachments, over: Binding<Bool>) -> some View {
         onDrop(of: [.fileURL, .image], isTargeted: over) { providers in
             guard !attachments.isSending else { return false }
-            Task { await attachments.attach(dropped: providers) }
+            attachments.attach(dropped: providers)
             return true
         }
     }

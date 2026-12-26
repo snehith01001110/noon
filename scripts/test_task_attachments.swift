@@ -117,6 +117,47 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
     editor.isEditable = false; editor.updateDragTypeRegistration()
     try check(!editor.registeredDraggedTypes.contains(.fileURL), "a read-only editor takes files")
 
+    // Dropped beside the editor. A slow app's picture counts from the drop on, so no task
+    // starts without it; the order is the drop's, and one that gives nothing is said.
+    let attached = chips.items.count
+    let slow = NSItemProvider()
+    slow.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { done in
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { done(png, nil) }
+        return nil
+    }
+    let quick = NSItemProvider(object: fixture.files.appendingPathComponent("notes, v2.txt") as NSURL)
+    chips.attach(dropped: [slow, quick])
+    try check(chips.preparing == 2 && !chips.settled, "a drop under way doesn't hold Send")
+    try await settle()
+    try check(chips.items.dropFirst(attached).map(\.file.kind) == [.image, .file] && chips.problem == nil, "dropped: \(chips.items.map(\.name))")
+    let failing = NSItemProvider()
+    failing.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { done in
+        done(nil, CocoaError(.fileReadUnknown)); return nil
+    }
+    chips.attach(dropped: [failing]); try await settle()
+    try check(chips.problem == TaskAttachments.unreadable("Dropped file"), "a drop without data: \(chips.problem ?? "none")")
+    // An app that never answers is given up, and an answer after that isn't attached.
+    let never = NSItemProvider()
+    never.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { done in
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.6) { done(png, nil) }
+        return nil
+    }
+    chips.patience = .milliseconds(200)
+    chips.attach(dropped: [never]); try await settle()
+    try check(chips.problem == TaskAttachments.unreadable("Dropped file"), "a silent app: \(chips.problem ?? "none")")
+    try await Task.sleep(for: .milliseconds(700))
+    try check(chips.items.count == attached + 2, "a picture given up was attached")
+    chips.patience = .seconds(60)
+    chips.dismissProblem()
+    chips.remove(Set(chips.items.dropFirst(attached).map(\.id)))
+    // A promised file's own folder goes with it.
+    let promised = try AttachmentFiles.makeDropFolder().appendingPathComponent("web.png")
+    try png.write(to: promised)
+    chips.attach([.promised(promised)]); try await settle()
+    try check(chips.items.last?.name == "web.png", "a promised file")
+    chips.remove(chips.items.last!.id)
+    try check(!FileManager.default.fileExists(atPath: promised.deletingLastPathComponent().path), "a promised file's folder stayed")
+
     // Refusals, each with its reason, and nothing attached by them.
     let before = chips.items.count
     chips.attach(files: [fixture.files]); try await settle()
@@ -159,9 +200,9 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
         try await fixture.wait("the chips") { chips.preparing == 0 }
         try check(chips.problem == nil, "attaching: \(chips.problem ?? "")")
     }
-    func send(_ title: String) {
+    func send(_ title: String, from sender: ComposerAttachments.Sender = .box) {
         store.composerText.text = title
-        store.sendTask(agent: agent, title: title, projectID: project) { store.composerText.text = "" }
+        store.sendTask(from: sender, agent: agent, title: title, projectID: project) { store.composerText.text = "" }
     }
     let png = try image(.png)
     let log = Data((0..<(TaskAttachments.pieceBytes * 4 + 9)).map { UInt8(truncatingIfNeeded: $0 &* 7) })
@@ -177,12 +218,21 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
     try fixture.clearLog(); try fixture.set(#"{"refuse": 4}"#)
     send("look at these")
     try check(chips.isSending && !store.busy, "the upload holds the window")
+    // Something already on its way when Return was pressed is refused aloud.
+    let late = try AttachmentFiles.makeDropFolder().appendingPathComponent("late.png")
+    try png.write(to: late)
+    chips.attach([.promised(late)])
+    try check(chips.problem == TaskAttachments.tooLate("late.png") && !FileManager.default.fileExists(atPath: late.path), "a late file: \(chips.problem ?? "none")")
+    chips.dismissProblem()
     try await fixture.wait("the lost upload") { !chips.isSending }
     try check(store.runtimeError == "The connection was lost", "its reason: \(store.runtimeError ?? "none")")
     try check(chips.items.count == 2 && store.composerText.text == "look at these" && store.liveSessions.isEmpty, "the box wasn't kept")
     let first = try fixture.requests("attachment.put")
     try fixture.clearLog(); try fixture.set("{}")
     send("look at these")
+    // The sheet, opened while the box's files are copied, stays open with its own text.
+    store.showNewTask = true
+    try check(chips.sender == .box, "the box's send belongs to \(String(describing: chips.sender))")
     try await fixture.wait("the task") { !store.liveSessions.isEmpty && !store.busy }
     let again = try fixture.requests("attachment.put")
     try check(Set((first + again).compactMap { $0["task"].string }).count == 1, "the second upload has another task's id")
@@ -195,6 +245,8 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
     try check(session.attachments?.map(\.name) == ["shot 1.png", "érror.log"] && session.attachments?.map(\.kind) == [.image, .file], "its record: \(session.attachments ?? [])")
     try check(session.id == again[0]["task"].string, "the task has another id")
     try delivered(session.id)
+    try check(store.showNewTask && chips.sender == nil, "the box's task closed the sheet")
+    store.showNewTask = false
     try check(chips.isEmpty && !chips.isSending && store.composerText.text.isEmpty && store.runtimeError == nil, "the box wasn't cleared")
 
     // Stopped by a click: nothing is said, everything stays.

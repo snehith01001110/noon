@@ -18,6 +18,31 @@ import UniformTypeIdentifiers
             thumbnail = file.thumbnail.map { NSImage(cgImage: $0, size: .zero) }
         }
     }
+    /// Something to attach that may still be on its way from another app.
+    @MainActor private final class Arrival {
+        let name: String
+        private(set) var ended = false
+        /// Given up before it came: what comes now isn't attached any more.
+        private(set) var late = false
+        private var given: AttachmentFiles.Source?
+        private var waiting: CheckedContinuation<AttachmentFiles.Source?, Never>?
+        init(_ name: String) { self.name = name }
+        /// Nil when its app couldn't give it. Only the first answer counts.
+        func arrive(_ source: AttachmentFiles.Source?) {
+            guard !ended else { source?.discard(); return }
+            ended = true
+            if let waiting { self.waiting = nil; waiting.resume(returning: source) } else { given = source }
+        }
+        func giveUp() { if !ended { late = true; arrive(nil) } }
+        /// Asked once.
+        func source() async -> AttachmentFiles.Source? {
+            if ended { return given }
+            return await withCheckedContinuation { waiting = $0 }
+        }
+    }
+    /// The view a send was started from: the other one keeps its own text.
+    enum Sender { case box, sheet }
+
     private(set) var items: [Item] = []
     /// Files still being read or converted: their chips come when they are.
     private(set) var preparing = 0
@@ -26,6 +51,8 @@ import UniformTypeIdentifiers
     private(set) var problem: String?
     /// 0...1 while the files go to the task's computer.
     private(set) var progress: Double?
+    private(set) var sender: Sender?
+    @ObservationIgnored var patience = Duration.seconds(60)
     @ObservationIgnored private var refused = 0
     @ObservationIgnored private var pictures = 0
     @ObservationIgnored private var work: Task<Void, Never>?
@@ -43,34 +70,49 @@ import UniformTypeIdentifiers
         guard !isSending else { return }
         attach([.picture(data, name: pictureName())])
     }
-    /// What was dropped on the card around the editor.
-    func attach(dropped providers: [NSItemProvider]) async {
-        var sources: [AttachmentFiles.Source] = []
-        for provider in providers {
+    /// What was dropped on the card around the editor. Every load starts before this returns:
+    /// what was dropped can be read only within the drop.
+    func attach(dropped providers: [NSItemProvider]) {
+        guard !isSending else { return }
+        expect(providers.map { provider in
+            let name = provider.suggestedName ?? "Dropped file", arrival = Arrival(name)
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                let url = await withCheckedContinuation { continuation in
-                    _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
-                }
-                if let url { sources.append(.file(url)) }
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in Task { @MainActor in arrival.arrive(url.map { .file($0) }) } }
             } else if let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }) {
-                let data = await withCheckedContinuation { continuation in
-                    _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in continuation.resume(returning: data) }
+                let picture = pictureName()
+                _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+                    Task { @MainActor in arrival.arrive(data.map { .picture($0, name: picture) }) }
                 }
-                if let data { sources.append(.picture(data, name: pictureName())) }
-            }
-        }
-        attach(sources)
+            } else { arrival.arrive(nil) }
+            return arrival
+        })
     }
-    /// A picture whose app writes its file now that it was dropped: into Noon's folder.
+    /// Pictures whose apps write their files now that they were dropped: into Noon's folder,
+    /// each app's in one of its own, so that none replaces another's.
     func attach(promised receivers: [NSFilePromiseReceiver]) {
-        guard !isSending, let folder = try? AttachmentFiles.makeFolder() else { return }
-        for receiver in receivers {
+        guard !isSending else { return }
+        expect(receivers.map { receiver in
+            let arrival = Arrival("Dropped file")
+            guard let folder = try? AttachmentFiles.makeDropFolder() else { arrival.arrive(nil); return arrival }
             receiver.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: .main) { url, error in
                 MainActor.assumeIsolated {
-                    if error == nil { self.attach([.promised(url)]) } else { self.refuse(TaskAttachments.unreadable(url.lastPathComponent)) }
+                    // An app can give more files than it promised: the others follow the first.
+                    if !arrival.ended { arrival.arrive(error == nil ? .promised(url) : nil) }
+                    else if error != nil { self.refuse(TaskAttachments.unreadable(arrival.name)) }
+                    else if arrival.late { AttachmentFiles.remove(url) }
+                    else { self.attach([.promised(url)]) }
                 }
             }
+            return arrival
+        })
+    }
+    /// Counted from the drop on, so that no task starts without them; an app that never
+    /// hands one over is given up after `patience`.
+    private func expect(_ arrivals: [Arrival]) {
+        for arrival in arrivals where !arrival.ended {
+            Task { try? await Task.sleep(for: patience); arrival.giveUp() }
         }
+        attach(arrivals)
     }
     private func pictureName() -> String {
         pictures = isEmpty ? 1 : pictures + 1
@@ -78,28 +120,43 @@ import UniformTypeIdentifiers
     }
     /// In the order given, after any still being read.
     func attach(_ sources: [AttachmentFiles.Source]) {
-        guard !isSending, !sources.isEmpty else { return }
+        guard !isSending else {
+            // Only what was under way before the send gets here; its task goes without it.
+            for source in sources { source.discard(); refuse(TaskAttachments.tooLate(source.name)) }
+            return
+        }
+        attach(sources.map { source in
+            let arrival = Arrival(source.name)
+            arrival.arrive(source)
+            return arrival
+        })
+    }
+    private func attach(_ arrivals: [Arrival]) {
+        guard !arrivals.isEmpty else { return }
         dismissProblem()
-        preparing += sources.count
+        preparing += arrivals.count
         let before = work
         work = Task {
             await before?.value
-            for source in sources {
-                // Past the limit nothing more is read, however many were dropped.
-                if items.count >= TaskAttachments.countLimit {
-                    source.discard()
-                    refuse(TaskAttachments.problem(adding: source.name, size: 0, to: items.map(\.size)))
-                } else {
-                    switch await Task.detached(priority: .userInitiated, operation: { Result { try AttachmentFiles.prepare(source) } }).value {
-                    case .success(let file):
-                        if let problem = TaskAttachments.problem(adding: file.name, size: file.stamp.size, to: items.map(\.size)) {
-                            discard(file); refuse(problem)
-                        } else { items.append(Item(file)) }
-                    case .failure(let error): refuse(error.localizedDescription)
-                    }
-                }
+            for arrival in arrivals {
+                if let source = await arrival.source() { await attach(source) } else { refuse(TaskAttachments.unreadable(arrival.name)) }
                 preparing -= 1
             }
+        }
+    }
+    private func attach(_ source: AttachmentFiles.Source) async {
+        // Past the limit nothing more is read, however many were dropped.
+        guard items.count < TaskAttachments.countLimit else {
+            source.discard()
+            refuse(TaskAttachments.problem(adding: source.name, size: 0, to: items.map(\.size)))
+            return
+        }
+        switch await Task.detached(priority: .userInitiated, operation: { Result { try AttachmentFiles.prepare(source) } }).value {
+        case .success(let file):
+            if let problem = TaskAttachments.problem(adding: file.name, size: file.stamp.size, to: items.map(\.size)) {
+                discard(file); refuse(problem)
+            } else { items.append(Item(file)) }
+        case .failure(let error): refuse(error.localizedDescription)
         }
     }
     func remove(_ id: UUID) {
@@ -113,7 +170,7 @@ import UniformTypeIdentifiers
         items.removeAll { ids.contains($0.id) }
     }
     private func discard(_ file: AttachmentFiles.Prepared) {
-        if file.owned { try? FileManager.default.removeItem(at: file.url) }
+        if file.owned { AttachmentFiles.remove(file.url) }
     }
     func dismissProblem() {
         refused = 0
@@ -131,13 +188,13 @@ import UniformTypeIdentifiers
     /// Runs one send at a time: `operation` reads the files, uploads them and starts the
     /// task. A file that isn't what was attached is said beside the chips; anything else
     /// goes to `failed`. The text and the chips stay on any failure.
-    func send(_ operation: @escaping @MainActor ([TaskAttachments.Ready], Set<UUID>) async throws -> Void,
+    func send(from sender: Sender, _ operation: @escaping @MainActor ([TaskAttachments.Ready], Set<UUID>) async throws -> Void,
               failed: @escaping @MainActor (any Error) -> Void) {
         guard settled, !items.isEmpty else { return }
-        progress = 0
+        progress = 0; self.sender = sender
         let files = items.map(\.file), ids = Set(items.map(\.id))
         sending = Task {
-            defer { progress = nil; sending = nil }
+            defer { progress = nil; self.sender = nil; sending = nil }
             let ready: [TaskAttachments.Ready]
             do { ready = try await Task.detached(priority: .userInitiated) { try AttachmentFiles.read(files) }.value }
             catch { problem = error.localizedDescription; return }
