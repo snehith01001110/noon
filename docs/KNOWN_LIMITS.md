@@ -105,7 +105,9 @@ line when a change makes it untrue.
 - **Attachments:** a Codex model that takes no images leaves the first prompt unsent
   in its input, with Codex's own message; a Codex user's own restrictive permission
   profile can ask before a file that isn't an image; a PDF needs `pdftoppm` on the
-  agent's computer (Claude Code, for a long one) or another tool there (Codex).
+  agent's computer (Claude Code, for a long one) or another tool there (Codex). A
+  file dropped while a new Codex task asks to trust its folder or hooks can go into
+  that question instead of the message (Codex doesn't say it is asking); drop it again.
 - **Running in background:** a held reply can stay held until the next prompt;
   Codex misses commands detached from its tree or started under a second before
   the turn ended (rule rests on 0.162.1; `check_codex_hooks_installed.py`).
