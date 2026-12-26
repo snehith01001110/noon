@@ -145,7 +145,7 @@ import SwiftUI
                         ("a 200 KB line", "{" + String(repeating: "a(b[1]);", count: 25_000) + "}\nlet x = 1\n")] {
         let large = EditorHarness(highlightedRead(big, spans: []))
         defer { large.close() }
-        let view = large.scroll.textView, marks = view.decorations, clock = ContinuousClock()
+        let view = large.scroll.textView, marks = view.decorations, clock = ProcessorClock()
         view.setSelectedRange(NSRange(location: 1, length: 0))
         let rep = try view.bitmapImageRepForCachingDisplay(in: view.visibleRect).unwrap("no bitmap")
         view.cacheDisplay(in: view.visibleRect, to: rep)
@@ -491,7 +491,7 @@ import SwiftUI
 
     // In 2 MiB: a scroll step and a keystroke with both on.
     show(String(repeating: block, count: 24_000)); editor.show(minimap: true, sticky: true); rest(); _ = try draw(editor)
-    let clock = ContinuousClock(), clip = scroll.contentView
+    let clock = ProcessorClock(), clip = scroll.contentView
     let jump = clock.measure { CodeEditorView.scroll(scroll, toLine: 190_000, under: 0) }
     try check(view.lines(in: view.visibleRect)?.contains(190_001) == true, "a jump far down 2 MiB shows \(String(describing: view.lines(in: view.visibleRect)))")
     let again = clock.measure { CodeEditorView.scroll(scroll, toLine: 1, under: 0); CodeEditorView.scroll(scroll, toLine: 180_000, under: 0) }

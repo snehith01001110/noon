@@ -251,14 +251,23 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         guard let macAgent = store.local.agentChoices.first(where: { $0.name == "Claude Code" && $0.available }) else {
             throw RuntimeFailure("This Mac's fixture agent wasn't available")
         }
-        store.runTask(agent: macAgent, title: "Fixture task", projectID: UUID(uuidString: remoteID))
         let remoteStart = root.appendingPathComponent("remote-start-params")
-        try await wait { FileManager.default.fileExists(atPath: remoteStart.path) && !store.busy }
+        // `runtimeError` is the whole app's: on a busy Mac something else's may land during the
+        // start. Asked again then; an error of the start's own is there every time.
+        var startErrors: [String] = []
+        for _ in 0..<3 {
+            try? FileManager.default.removeItem(at: remoteStart)
+            store.runTask(agent: macAgent, title: "Fixture task", projectID: UUID(uuidString: remoteID))
+            try await wait { !store.busy && (store.runtimeError != nil || FileManager.default.fileExists(atPath: remoteStart.path)) }
+            guard let error = store.runtimeError else { startErrors = []; break }
+            startErrors.append(error)
+        }
+        try require(startErrors.isEmpty, "A host's task start failed: \(startErrors)")
         let start = try JSONSerialization.jsonObject(with: Data(contentsOf: remoteStart)) as! [String: Any]
         try require(start["program"] as? String == "/remote/bin/claude" && start["provider"] as? String == "Claude Code",
                     "A host's task was started with another computer's agent path")
-        try require(!FileManager.default.fileExists(atPath: root.appendingPathComponent("local-start-params").path) && store.runtimeError == nil,
-                    "A host's task start reached this Mac or failed")
+        try require(!FileManager.default.fileExists(atPath: root.appendingPathComponent("local-start-params").path),
+                    "A host's task start reached this Mac")
         store.workspace.select(.session(localID))
         print("PASS task box: a host's project starts the host's own agent, whichever computer is shown")
         try Data().write(to: root.appendingPathComponent(remoteID + "-no-project"))

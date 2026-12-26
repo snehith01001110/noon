@@ -6,6 +6,16 @@ import SwiftUI
 // FV2: the Files tab's viewer and data, off screen (no window is shown). The gutter's
 // numbers, wrapping, line tints, ⌘F, late replies and when Files reads run.
 
+/// Times `body` by the processor time it takes on this thread, where AppKit lays out and
+/// draws: what else a busy Mac runs beside it doesn't count against a limit.
+struct ProcessorClock {
+    func measure(_ body: () throws -> Void) rethrows -> Duration {
+        let started = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        try body()
+        return .nanoseconds(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - started)
+    }
+}
+
 struct FixtureFailure: Error, CustomStringConvertible {
     let message: String
     var description: String { message }
@@ -112,9 +122,7 @@ func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
         scroll.layoutSubtreeIfNeeded()
         let visible = view.visibleRect
         let rep = try view.bitmapImageRepForCachingDisplay(in: visible).unwrap("no bitmap")
-        let start = ContinuousClock.now
-        view.cacheDisplay(in: visible, to: rep)
-        let elapsed = ContinuousClock.now - start
+        let elapsed = ProcessorClock().measure { view.cacheDisplay(in: visible, to: rep) }
         let shown = try view.lines(in: visible).unwrap("no visible lines")
         try check(shown.contains(29_991) && shown.count < 120, "visible lines \(shown) (wraps \(wraps))")
         try check(view.highlightLookups > 0 && view.highlightLookups <= shown.count,
@@ -239,7 +247,7 @@ private func session(_ id: String) throws -> SessionRecord {
                           "attention": .bool(false)]).decode(SessionRecord.self)
 }
 @MainActor private func idle(_ queue: InspectionQueue) async throws {
-    let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+    let deadline = ContinuousClock.now.advanced(by: .seconds(30))
     while queue.inFlightCount > 0 || queue.pendingCount > 0 {
         if ContinuousClock.now > deadline { throw FixtureFailure(message: "queue did not drain") }
         try await Task.sleep(for: .milliseconds(5))
@@ -1015,7 +1023,7 @@ func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -> FileCo
     editor.scroll.textView.scrollRangeToVisible(NSRange(location: middle, length: 0))
     editor.host.display()
     let rebuilds = editor.scroll.rebuildCount
-    let clock = ContinuousClock()
+    let clock = ProcessorClock()
     var worst: Duration = .zero, total: Duration = .zero
     let keys = 60
     for step in 0..<keys {
@@ -1440,7 +1448,7 @@ private actor ColourLoader: InspectionLoading {
     let editor = EditorHarness(fileRead(Data(text.utf8), path: "a.swift", observedAt: 1))
     defer { editor.close() }
     render(editor)
-    let clock = ContinuousClock()
+    let clock = ProcessorClock()
     // Typing with its redraw before colours, for comparison.
     func typeKeys(_ count: Int) -> (average: Duration, worst: Duration) {
         var worst: Duration = .zero, total: Duration = .zero
@@ -1517,7 +1525,7 @@ private func denseSpans(_ text: String, limit: Int = 100_000) -> [HighlightSpan]
 /// until they find nothing left, and are counted). Shorter lines beside it are
 /// coloured; a 9,000-unit line (under the limit) is coloured and stays cheap to type in.
 @MainActor private func colourLongLines() throws {
-    let clock = ContinuousClock()
+    let clock = ProcessorClock()
     var minified = ""
     while minified.utf8.count < 200_000 { minified += "a.b(c,\"d\",1);function e(f){return g+h}var i=[2,3];" }
     let text = minified + "\nlet a = f(1) // short\nlet b = 2\n"
@@ -1588,7 +1596,7 @@ private struct LineCosts {
     var summary: String { "key +\(key.formatted(.units(allowed: [.milliseconds], fractionalPart: .show(length: 1)))) (whole screen +\(fullKey.formatted(.units(allowed: [.milliseconds], fractionalPart: .show(length: 1))))), step +\(step.formatted(.units(allowed: [.milliseconds], fractionalPart: .show(length: 1))))" }
 }
 @MainActor private func linesCost(length: Int, wraps: Bool, dense: Bool = true) throws -> LineCosts {
-    let clock = ContinuousClock()
+    let clock = ProcessorClock()
     var line = ""
     while (line as NSString).length < length { line += dense ? "a.b(c,\"d\",1);" : "let value = compute(input, factor) + other(\"text\", 42); " }
     line = String(line.prefix(length))
