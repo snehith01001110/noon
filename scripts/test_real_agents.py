@@ -251,6 +251,55 @@ class RealAgentTests(unittest.TestCase):
         self.assertTrue(binary, 'codex is not on PATH')
         self.sees_attachments('Codex', binary, 'codex_hooks', self.CODEX_PROMPTS, 'codex-attachments')
 
+    def takes_pasted_paths(self, provider, binary, integration, prompts, label):
+        """AT4: files added to a running task, their paths pasted into the agent's input as
+        the app does (one path a paste, a space between): the picture shows as an image, the
+        text file as its path, and nothing is sent."""
+        def chunk(kind, data):
+            return len(data).to_bytes(4, 'big') + kind + data + zlib.crc32(kind + data).to_bytes(4, 'big')
+        header = (64).to_bytes(4, 'big') * 2 + bytes([8, 2, 0, 0, 0])
+        png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress((b'\0' + b'\xff\0\0' * 64) * 64))
+               + chunk(b'IEND', b''))
+        record = self.client.call('session.start', {
+            'id': str(uuid.uuid4()), 'project_id': self.project, 'provider': provider, 'program': binary, 'args': [],
+            'integration': integration, 'title': 'Answer with the one word ready. Change no file.'}, timeout=60)
+        agent = Agent(self, record, label)
+        self.assertIsNotNone(agent.run(lambda s: s.get('agent_state') == 'review', prompts, 100), agent.screen()[-2000:])
+        self.assertTrue(agent.settle(prompts, 0))
+        self.assertIn(b'\x1b[?2004h', agent.raw, 'the agent takes pastes')
+        mark = len(agent.raw)
+        for name, kind, content in (('Pasted image.png', 'image', png), ('a note.txt', 'file', b'a note\n'),
+                                    ('Pasted image 2.png', 'image', png + b' ')):
+            stored = '1-' + name.replace(' ', '_')
+            sent = self.client.call('attachment.put', dict(
+                task=record['id'], file=stored, name=name, kind=kind, size=len(content), offset=0, started=True,
+                sha256=hashlib.sha256(content).hexdigest(), data=base64.b64encode(content).decode()))
+            for text in (sent['path'], ' '):
+                agent.type(f'\x1b[200~{text}\x1b[201~', f'paste {name}')
+                time.sleep(.1)  # with `type`'s own pause, the app's .4 s
+        agent.run(lambda s: False, [], 4)
+        agent.save(label)
+        shown = flat(agent.raw[mark:])
+        self.assertRegex(shown, r'\[Image#1\]', agent.screen()[-1500:])
+        # The second picture's line can reuse what was drawn there: only its number is new.
+        self.assertIn('2', flat(agent.raw[agent.raw.rfind(b'a_note.txt') + 10:]))
+        self.assertNotIn('Pasted_image', shown.replace('1-Pasted_image.png', ''), 'a picture stayed a path')
+        self.assertIn('2-a_note.txt', shown)
+        self.assertNotIn('2-a_note.txt/', shown)
+        self.assertEqual(self.state(record['id'])['agent_state'], 'review', 'nothing was sent')
+        self.stopped(agent, Path(self.state(record['id'])['workspace']), label + '-stopped')
+
+    def test_claude_code_takes_pasted_paths(self):
+        binary = program('claude')
+        self.assertTrue(binary, 'claude is not on PATH')
+        trust = [p for p in self.claude_prompts('nothing') if p[2] == 'trust']
+        self.takes_pasted_paths('Claude Code', binary, 'claude_hooks', trust, 'claude-pasted')
+
+    def test_codex_takes_pasted_paths(self):
+        binary = guarded('codex', self.root / 'agents')
+        self.assertTrue(binary, 'codex is not on PATH')
+        self.takes_pasted_paths('Codex', binary, 'codex_hooks', self.CODEX_PROMPTS, 'codex-pasted')
+
     def activity(self):
         events, cursor = [], None
         while True:

@@ -139,6 +139,17 @@ public enum TaskAttachments {
         host.map { "Noon’s helper on \($0) is older than this Noon and can’t take attachments yet." }
             ?? "This version of Noon can’t take attachments. Reinstall Noon."
     }
+    /// AT4: the computer of a started task can't take more files.
+    public static func laterUnavailable(host: String?) -> String {
+        host.map { "Files can be added here once Noon’s helper on \($0) updates." }
+            ?? "This version of Noon can’t add files to a task. Reinstall Noon."
+    }
+    /// AT4: a file dropped on the user's own terminal of another computer.
+    public static func notOnHost(_ host: String) -> String { "Files on this Mac can’t be dropped in a terminal on \(host)." }
+    /// AT4: a file that arrived but couldn't be named to the agent.
+    public static func notPasted(_ name: String, path: String, why: String) -> String {
+        "“\(shownName(name))” is saved for the task but not in its message: \(why) It’s at \(path)"
+    }
     public static let notHere = "Attachments go with tasks started with Claude Code or Codex."
 
     // MARK: Sending
@@ -153,7 +164,9 @@ public enum TaskAttachments {
     public struct Received: Decodable, Equatable, Sendable {
         public let received: Int
         public let done: Bool
-        public init(received: Int, done: Bool) { self.received = received; self.done = done }
+        /// AT4: where a started task's agent finds the file, once it is done.
+        public let path: String?
+        public init(received: Int, done: Bool, path: String? = nil) { self.received = received; self.done = done; self.path = path }
     }
     /// A file read whole, ready to send.
     public struct Ready: Equatable, Sendable {
@@ -165,17 +178,18 @@ public enum TaskAttachments {
     /// Sends each file one piece at a time, from where the runtime says it stopped
     /// before (the first reply of a repeated upload says so). `progress` is 0...1.
     /// Cancelling stops between pieces; what arrived is kept for the next attempt.
-    public static func send(_ files: [Ready], progress: @Sendable (Double) async -> Void,
-                            put: @Sendable (TaskAttachment, Int, Data) async throws -> Received) async throws {
+    /// Returns each file's last reply.
+    @discardableResult public static func send(_ files: [Ready], progress: @Sendable (Double) async -> Void,
+                            put: @Sendable (TaskAttachment, Int, Data) async throws -> Received) async throws -> [Received] {
         let total = max(files.reduce(0) { $0 + $1.data.count }, 1)
-        var before = 0
+        var before = 0, replies: [Received] = []
         for file in files {
             var received = 0, stuck = 0
             while true {
                 try Task.checkCancellation()
                 let range = piece(size: file.data.count, received: received)
                 let reply = try await put(file.attachment, received, Data(file.data.dropFirst(range.lowerBound).prefix(range.count)))
-                if reply.done { break }
+                if reply.done { replies.append(reply); break }
                 // Each reply either moves on or is asked again once (an empty file's or a
                 // repeated piece's first reply); a runtime that never moves isn't waited for.
                 stuck = reply.received > received ? 0 : stuck + 1
@@ -188,15 +202,35 @@ public enum TaskAttachments {
             before += file.data.count
             await progress(Double(before) / Double(total))
         }
+        return replies
+    }
+
+    // MARK: Paths
+
+    /// A path as a shell reads it, as Terminal writes a dropped file's: a backslash before
+    /// everything but letters, digits and a few signs. Nil for one with a control character.
+    public static func shellPath(_ path: String) -> String? {
+        var out = ""
+        for scalar in path.unicodeScalars {
+            if scalar.properties.generalCategory == .control { return nil }
+            if scalar.isASCII, !scalar.properties.isAlphabetic, !(48...57).contains(scalar.value), !"/._-+:@%,=".unicodeScalars.contains(scalar) {
+                out.append("\\")
+            }
+            out.unicodeScalars.append(scalar)
+        }
+        return out.isEmpty ? nil : out
     }
 }
 
 extension RuntimeClient {
     /// One piece of a new task's file (`attachment.put`). A piece the runtime is still
-    /// writing (an upload stopped a moment ago) is waited for.
-    public func putAttachment(task: String, _ attachment: TaskAttachment, offset: Int, piece: Data) async throws -> TaskAttachments.Received {
+    /// writing (an upload stopped a moment ago) is waited for. `started`: for a task that
+    /// has started (AT4), whose last reply says where the file is.
+    public func putAttachment(task: String, _ attachment: TaskAttachment, offset: Int, piece: Data,
+                              started: Bool = false) async throws -> TaskAttachments.Received {
         var params = attachment.fields
         params["task"] = .string(task); params["offset"] = .number(Double(offset)); params["data"] = .string(piece.base64EncodedString())
+        if started { params["started"] = .bool(true) }
         var tries = 0
         while true {
             do { return try await request("attachment.put", params: .object(params), timeout: 60, as: TaskAttachments.Received.self) }

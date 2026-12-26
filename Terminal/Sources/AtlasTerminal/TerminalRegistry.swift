@@ -13,6 +13,10 @@ public final class TerminalRegistry {
     public var onError: @MainActor (String) -> Void = { _ in }
     /// TL3: a link that isn't a web address was clicked.
     public var onOpenLink: @MainActor (TerminalLink) -> Void = { _ in }
+    /// AT4: who takes files dropped on these terminals, and pictures pasted in them.
+    public var files: TerminalFileHandler? {
+        didSet { for entry in entries.values { entry.presentation.files = files } }
+    }
     /// The terminals' text size; every presentation, existing and new, uses it.
     public var fontSize: CGFloat = 13 {
         didSet { font.size = fontSize }
@@ -104,11 +108,13 @@ public final class TerminalRegistry {
     /// when queued, else why not.
     /// Only into the emulator of the agent's current run (`generation`, its resumes),
     /// and only inside paste marks.
-    public func paste(_ text: String, client: RuntimeClient, sessionID: String, generation: Int) -> String? {
+    /// `requireMarks` false only for the user's own shell.
+    public func paste(_ text: String, client: RuntimeClient, sessionID: String, generation: Int, requireMarks: Bool = true,
+                      asIs: Bool = false) -> String? {
         guard let entry = entries[Key(client: ObjectIdentifier(client), sessionID: sessionID)], entry.generation == generation else {
             return "Open the task's terminal first."
         }
-        return entry.presentation.paste(text, requireMarks: true)
+        return entry.presentation.paste(text, requireMarks: requireMarks, asIs: asIs)
     }
 
     public func presentation(client: RuntimeClient, sessionID: String, state: SessionState, generation: Int = 0) -> TerminalPresentation {
@@ -159,6 +165,7 @@ public final class TerminalRegistry {
                                          onIdle: { [weak self] in self?.trimStopped() })
         if font != CodeFont() { value.setFont(font) }
         value.onOpenLink = { [weak self] in self?.onOpenLink($0) }
+        value.files = files
         value.onSize = { [weak self] in self?.sizeEvent($0, sessionID) }
         value.phoneSize = phoneSizeForViews(sessionID)
         entries[key] = Entry(presentation: value, lastVisit: visits, generation: generation)

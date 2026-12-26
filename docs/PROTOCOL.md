@@ -844,13 +844,15 @@ The files a user attaches to a new task are sent in pieces before the task exist
 
 `attachment.put` `{task, file, name, kind, size, sha256, offset, data}` → `{received, done}` adds one piece of one file:
 
-- `task` is the UUID the launch will use. For a task that exists the request is refused, except for a file on that task's record, which answers as arrived (the start's reply was lost and the client sends again).
+- `task` is the UUID the launch will use. For a task that exists the request is refused unless it says `started` (below), except for a file on that task's record, which answers as arrived (the start's reply was lost and the client sends again).
 - `file` is the name on disk: `<1-10>-<letters, digits, ".", "-", "_">`, a letter or digit after the dash, at most 64 characters, the number different for each file. `name` is the one the user knows: at most 255 bytes, no control character. `kind` is `image` or `file`; an `image` must begin as a PNG, JPEG, GIF or WebP. The same `file` announced with other values is refused.
 - `data` is standard base64 of at most 1 MiB, and `offset` must be how much of the file has arrived. A piece at any other offset writes nothing and answers how much has, so a repeated or late piece is harmless and a client goes on after a reconnect or a restart; an empty piece only asks.
 - The last piece's reply says `done` once the size and SHA-256 are right and the file is flushed. A file that fails either check, or isn't the image it says, is an error and leaves nothing of itself, so it can be sent again from its start.
 - **Limits:** 10 files a task, 20 MiB each, 50 MiB together, refused before anything is written. Pieces are written on a worker, one at a time for a task (another is `busy`), never on the control loop.
 
 `session.start` takes `attachments: [{file, name, kind, size, sha256}]`, only with an `integration`, and starts only if each arrived as it is listed; otherwise nothing is saved. They are on the task's record (absent when there are none), and a repeated request must name the same ones. `session.after.create` asks the same, and the files wait with the task.
+
+**A started task takes more files (AT4, `later_attachments_v1`).** `attachment.put` with `started: true` adds one to a task that exists, running or ended: the same pieces, checks and limits, counted over what the task's folder holds. The runtime numbers the file after those there, whatever number it was announced with, and the reply that says `done` also has `path`, where the agent finds it on its computer. A task that was removed or is being removed is refused, and one being given a file is busy for removal. The task's record isn't changed: it lists what came with the instructions. Noon then pastes the path into the agent's input, one path a paste (Codex makes a picture of a pasted path only so), and sends nothing.
 
 ### A task's copies (XP6, `task_copies_v1`)
 

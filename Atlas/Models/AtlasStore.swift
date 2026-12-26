@@ -302,6 +302,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// Set by Remove All Atlas Data: nothing is written back on the way out.
     private var erasing = false
     var terminalLinkClicks = 0 // TL3
+    var terminalFiles: [String: Task<Void, Never>] = [:] // AT4: each task's last drop
     let projectsKey = "atlas.projects.v1"
     let draftsKey = "atlas.drafts.v1"
 
@@ -312,6 +313,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         terminalRegistry.onError = { [weak self] in self?.runtimeError = $0 }
         attachTerminalPanel()
         attachTerminalLinks()
+        attachTerminalFiles()
         // After any write, Changes reads the workspace again; Merge follows through its check.
         workspaceCommits.onWrite = { [weak self] in self?.inspections.refreshReview(sessionID: $0) }
         // A save in a task's workspace shows in its Changes at once (ED1).

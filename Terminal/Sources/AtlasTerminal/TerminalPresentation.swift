@@ -43,6 +43,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private weak var host: TerminalHostView?
     /// TL3: a clicked link that isn't a web address.
     var onOpenLink: @MainActor (TerminalLink) -> Void = { _ in }
+    /// AT4: who takes files dropped here; kept when the emulator is built again.
+    var files: TerminalFileHandler? { didSet { (terminalView as? AccessibleTerminalView)?.files = files } }
     var openWebAddress: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     private(set) var outputTask: Task<Void, Never>?
     /// SP1: a chunk being handed to the transport, and chunks awaiting their answer.
@@ -144,9 +146,16 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private func configureTerminalView() {
         terminalView.changeScrollback(Self.scrollbackRows)
         terminalView.terminalDelegate = self
-        (terminalView as? AccessibleTerminalView)?.performanceSessionID = sessionID
-        (terminalView as? AccessibleTerminalView)?.onLookBack = { [weak self] in self?.loadEarlierHistory() }
-        (terminalView as? AccessibleTerminalView)?.onLookAtTerminal = { [weak self] in self?.hideCatchUpPreviewForInteraction() }
+        guard let terminalView = terminalView as? AccessibleTerminalView else { return }
+        terminalView.performanceSessionID = sessionID
+        terminalView.onLookBack = { [weak self] in self?.loadEarlierHistory() }
+        terminalView.onLookAtTerminal = { [weak self] in self?.hideCatchUpPreviewForInteraction() }
+        terminalView.takesFiles = { [weak self] in self.map { !$0.disposed && $0.state == .running } ?? false }
+        terminalView.onFiles = { [weak self] pasteboard in
+            guard let self else { return }
+            files?.take(TerminalFiles(terminalID: sessionID, pasteboard: pasteboard, say: { [weak self] in self?.host?.say($0) }))
+        }
+        if files != nil { terminalView.files = files }
     }
 
     func update(state: SessionState) {
@@ -683,7 +692,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     /// without them a line break would submit, so lines are joined with spaces. Control
     /// characters (an escape that would end the paste early among them) are dropped.
     /// Through the input queue, 4 KiB a request. Nil when queued, else why not.
-    public func paste(_ text: String, requireMarks: Bool = false) -> String? {
+    /// `asIs` keeps spaces at the end (AT4: the one between two pasted paths).
+    public func paste(_ text: String, requireMarks: Bool = false, asIs: Bool = false) -> String? {
         guard !disposed, state == .running else { return "The agent isn't running." }
         guard acceptsNewInput else { return Self.catchingUpMessage }
         let bracketed = terminalView.getTerminal().bracketedPasteMode
@@ -701,7 +711,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                 body.unicodeScalars.append(scalar)
             }
         }
-        while body.last == "\n" || body.last == " " { body.removeLast() }
+        while !asIs, body.last == "\n" || body.last == " " { body.removeLast() }
         guard !body.isEmpty else { return "There is nothing to paste." }
         if phoneSize != nil { useThisMac() }
         var bytes: [UInt8] = bracketed ? Array("\u{1b}[200~".utf8) : []

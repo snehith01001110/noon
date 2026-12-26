@@ -6,6 +6,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import UserNotifications
 @testable import Atlas
+@testable import AtlasTerminal
 
 // AT3: the New Task box's files in the app's own store, against a private runtime behind
 // scripts/test_task_attachments_runtime.py. Run by scripts/test_task_attachments.sh.
@@ -186,6 +187,94 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
     print("PASS attaching: files, pictures, pasteboards, refusals and Noon's own folder")
 }
 
+/// AT4: files given to a task that has started, by a drop on its terminal or a paste there.
+@MainActor private func giving(_ fixture: Fixture, _ store: AtlasStore, task: String, plain: String) async throws {
+    let handler = store.terminalRegistry.files!, board = NSPasteboard(name: .init("noon-test-\(UUID().uuidString)"))
+    defer { board.releaseGlobally() }
+    func put(_ fill: () -> Void) { board.clearContents(); fill() }
+    func typed(_ id: String) throws -> String {
+        String(decoding: try fixture.requests("session.input").filter { $0["id"].string == id }
+            .reduce(Data()) { $0 + (Data(base64Encoded: $1["data"].string ?? "") ?? Data()) }, as: UTF8.self)
+    }
+    func open(_ id: String) async throws {
+        let shown = store.terminalRegistry.presentation(client: store.local.client!, sessionID: id, state: .running,
+                                                        generation: store.record(id)?.resumes ?? 0)
+        try await fixture.wait("the agent's input") { shown.terminalView.getTerminal().bracketedPasteMode }
+    }
+    var said: [String] = []
+    func give(_ id: String) { handler.take(TerminalFiles(terminalID: id, pasteboard: board, say: { said.append($0) })) }
+    let folder = fixture.data.appendingPathComponent("task-temp/\(task)/attachments")
+    let picture = try fixture.write("shot 9.png", try image(.png)), note = try fixture.write("a note.txt", Data("a note".utf8))
+    let missing = fixture.files.appendingPathComponent("missing.txt")
+
+    let end = Date().addingTimeInterval(20)
+    while ![task, plain].allSatisfy({ store.record($0)?.state == .running }), Date() < end {
+        try await store.local.refresh()
+        try await Task.sleep(for: .milliseconds(50))
+    }
+
+    // Text, and a copied file's name, are the terminal's to paste; a picture alone isn't.
+    put { board.writeObjects([note as NSURL]) }
+    try check(handler.drops(board) && !handler.pastes(board), "a copied file's paste")
+    put { board.setString("words", forType: .string) }
+    try check(!handler.drops(board) && !handler.pastes(board), "text was taken")
+
+    // Two files, after the two it started with: one path a paste, a space between, nothing sent.
+    try await open(task)
+    try fixture.clearLog()
+    put { board.writeObjects([picture as NSURL, note as NSURL]) }
+    give(task)
+    // A second drop meanwhile, on this task and on one started without files, keeps its order.
+    let png = try image(.png)
+    put { board.setData(png + Data([0]), forType: .png) }
+    try check(handler.pastes(board), "a picture alone")
+    give(task)
+    try await open(plain)
+    put { board.writeObjects([note as NSURL]) }
+    give(plain)
+    // Numbered after what is there.
+    func path(_ id: String, _ name: String) throws -> String {
+        let text = try typed(id)
+        guard let range = text.range(of: "/[^\u{1b}]*/\(id)/attachments/\(name)", options: .regularExpression) else { throw Failure(description: "no \(name) in \(text.debugDescription); said: \(said)") }
+        return String(text[range])
+    }
+    let marks = ("\u{1b}[200~", "\u{1b}[201~")
+    func pasted(_ paths: [String]) -> String { paths.map { marks.0 + $0 + marks.1 + marks.0 + " " + marks.1 }.joined() }
+    try await fixture.wait("the pastes") {
+        store.terminalFiles.isEmpty
+    }
+    let given = try [path(task, "3-shot_9.png"), path(task, "4-a_note.txt"), path(task, "5-Pasted_image.png")]
+    try await fixture.wait("the last space") { (try? typed(task)) == pasted(given) }
+    try check(try typed(task) == pasted(given), "typed: \((try? typed(task)).debugDescription)")
+    try check(try typed(plain) == pasted([path(plain, "1-a_note.txt")]), "typed: \((try? typed(plain)).debugDescription)")
+    try check(try Data(contentsOf: folder.appendingPathComponent("3-shot_9.png")) == Data(contentsOf: picture), "the picture differs")
+    try check(try Data(contentsOf: URL(fileURLWithPath: given[1])) == Data(contentsOf: note), "the agent's path isn't the note")
+    try check(try fixture.requests("attachment.put").allSatisfy { $0["started"] == .bool(true) }, "a later file went as a new task's")
+    try check(said.filter { $0 != "Adding “a note.txt”…" } == ["Adding 2 files…", "Adding “Pasted image.png”…"] && said.count == 3, "said: \(said)")
+    try await store.local.refresh()
+    try check(store.record(task)?.attachments?.count == 2, "the record lists more than came with the instructions")
+
+    // One that can't be read is said; the other goes on.
+    said = []; try fixture.clearLog()
+    put { board.writeObjects([missing as NSURL, note as NSURL]) }
+    give(plain)
+    try await fixture.wait("the rest") { store.terminalFiles.isEmpty }
+    try check(said == [TaskAttachments.unreadable("missing.txt")], "said: \(said)")
+    try await fixture.wait("its paste") { (try? typed(plain))?.contains("a_note.txt") == true }
+
+    // A lost upload pastes nothing.
+    said = []; try fixture.clearLog(); try fixture.set(#"{"refuse": 1}"#)
+    put { board.setData(png + Data([1]), forType: .png) }
+    give(task)
+    try await fixture.wait("the refusal") { store.terminalFiles.isEmpty }
+    try check(said.last == "The connection was lost", "said: \(said)")
+    try check(try typed(task).isEmpty, "it was pasted: \((try? typed(task)).debugDescription)")
+    try fixture.set("{}")
+    let left = (try? FileManager.default.contentsOfDirectory(atPath: AttachmentFiles.folder.path)) ?? []
+    try check(left.isEmpty, "Noon's own folder kept \(left)")
+    print("PASS a started task: files dropped and a picture pasted, their paths in its input, nothing sent")
+}
+
 @MainActor private func sending(_ fixture: Fixture, _ store: AtlasStore) async throws {
     let repository = fixture.root.appendingPathComponent("repository")
     let added = try await store.local.client!.request("project.add", params: .object(["path": .string(repository.path)]), timeout: 60)
@@ -283,6 +372,8 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
     try check(store.liveSessions.allSatisfy { ($0.attachments == nil) == ($0.title == "no files") }, "a plain task has attachments")
     print("PASS sending: interrupted and continued, stopped, a file gone or changed, and none")
 
+    try await giving(fixture, store, task: session.id, plain: store.liveSessions.first { $0.title == "no files" }!.id)
+
     // A computer whose Noon can't take them: said before any request.
     try await attach([try fixture.write("late.txt", Data("late".utf8))])
     for session in store.liveSessions { _ = try? await store.local.client!.request("session.stop", params: .object(["id": .string(session.id)])) }
@@ -295,6 +386,9 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
     try await Task.sleep(for: .milliseconds(300))
     try check(!chips.isSending && chips.items.count == 1 && store.composerText.text == "too old", "it was sent")
     try check(try fixture.requests("attachment.put").isEmpty && fixture.requests("draft.save").isEmpty && fixture.requests("session.start").isEmpty, "it was asked")
+    var said: [String] = []
+    store.terminalRegistry.files!.take(TerminalFiles(terminalID: session.id, pasteboard: .init(name: .init("noon-test-none")), say: { said.append($0) }))
+    try check(said == [TaskAttachments.laterUnavailable(host: nil)], "an old one took a later file: \(said)")
     print("PASS a computer that can't take attachments is told apart before anything is sent")
 }
 
@@ -328,7 +422,7 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
     /// A repository with one commit, and an agent that only waits.
     static func prepare(_ root: URL) throws {
         let agent = root.appendingPathComponent("claude-code")
-        try Data("#!/bin/sh\nexec cat\n".utf8).write(to: agent)
+        try Data("#!/bin/sh\nprintf '\\033[?2004h> '\nexec cat\n".utf8).write(to: agent)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: agent.path)
         let repository = root.appendingPathComponent("repository")
         try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)

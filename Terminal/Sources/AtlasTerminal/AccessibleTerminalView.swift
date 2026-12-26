@@ -17,6 +17,29 @@ final class AccessibleTerminalView: TerminalView {
     /// ⌘K clears it (KB3): one of the user's own terminals, never an agent's.
     var clears = false
 
+    /// AT4: files dropped here, and a picture pasted. `takesFiles` is false once the
+    /// program has ended: nothing would read them.
+    var files: TerminalFileHandler? {
+        didSet { unregisterDraggedTypes(); if let files { registerForDraggedTypes(files.types) } }
+    }
+    var takesFiles: () -> Bool = { false }
+    var onFiles: ((NSPasteboard) -> Void)?
+
+    override func paste(_ sender: Any) { paste(sender, from: .general) }
+    func paste(_ sender: Any, from pasteboard: NSPasteboard) {
+        if let files, takesFiles(), files.pastes(pasteboard) { onFiles?(pasteboard) } else { super.paste(sender) }
+    }
+    func canDrop(_ pasteboard: NSPasteboard) -> Bool { takesFiles() && files?.drops(pasteboard) == true }
+    func drop(_ pasteboard: NSPasteboard) -> Bool {
+        guard canDrop(pasteboard) else { return false }
+        onFiles?(pasteboard)
+        return true
+    }
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { canDrop(sender.draggingPasteboard) ? .copy : [] }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { canDrop(sender.draggingPasteboard) ? .copy : [] }
+    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool { canDrop(sender.draggingPasteboard) }
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { drop(sender.draggingPasteboard) }
+
     /// Bumped after output is parsed (`TerminalPresentation.feed`): the screen's text
     /// may have changed. Scrolling, resizing and the alternate screen are in the key.
     private var contentGeneration = 0

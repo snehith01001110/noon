@@ -156,6 +156,8 @@ import UniformTypeIdentifiers
         case .failure(let error): refuse(error.localizedDescription)
         }
     }
+    /// Once every file given so far is attached or refused.
+    func prepared() async { while preparing > 0, let work { await work.value } }
     func remove(_ id: UUID) {
         guard !isSending else { return }
         dismissProblem()

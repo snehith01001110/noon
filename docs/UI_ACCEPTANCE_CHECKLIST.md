@@ -260,6 +260,16 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   folder: a plain message, and Send stays off until it is dismissed. Repeat
   with a large file on an SSH host, stop the upload with a click, and send
   again. With VoiceOver, each chip reads its name and size.
+- [ ] **Files for a running task (AT4):** on a Claude Code and a Codex task's
+  terminal, press ⌘V with a screenshot copied, then drop two files from
+  Finder and a picture from a browser. A line at the terminal's foot says they
+  are being added; each picture shows as an image in the agent's input, each
+  other file as its path, and nothing is sent until you press Return. ⌘V with
+  text copied pastes the text as before. Drop a folder: a plain message. While
+  the agent asks for approval, a dropped file is saved and the message says
+  why it wasn't pasted. Repeat on an SSH host. In Noon's own terminal on this
+  Mac, a dropped file's path is typed, spaces escaped; on a host, a message
+  says files can't be dropped there.
 - [ ] **New Task:** Return and Run behave the same; the agent picker works.
 - [ ] **Model and mode (PL5):** in New Task choose Model opus and Mode Plan
   first, run a Claude Code task: its terminal shows plan mode and the model.

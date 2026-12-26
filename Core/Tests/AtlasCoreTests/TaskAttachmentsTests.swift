@@ -168,3 +168,16 @@ private func ready(_ name: String, _ number: Int, bytes: Int) -> TaskAttachments
     let given = try decoder.decode(SessionRecord.self, from: Data((session + #","attachments":[{"file":"2-error.log","name":"error.log","kind":"file","size":3,"sha256":"\#(made.sha256)"}]}"#).utf8))
     #expect(given.attachments == [made] && given.acknowledged().attachments == [made])
 }
+
+@Test func aStartedTasksFileSaysWhereItIsAndAShellReadsADroppedPath() async throws {
+    let files = [ready("a.bin", 1, bytes: 10), ready("b.bin", 2, bytes: 0)]
+    let replies = try await TaskAttachments.send(files, progress: { _ in }, put: { file, _, piece in
+        .init(received: piece.count, done: true, path: "/tmp/attachments/\(file.file)")
+    })
+    #expect(replies.map(\.path) == files.map { "/tmp/attachments/\($0.attachment.file)" })
+    // An older reply has none.
+    #expect(try JSONDecoder().decode(TaskAttachments.Received.self, from: Data(#"{"received":1,"done":true}"#.utf8)).path == nil)
+    #expect(TaskAttachments.shellPath("/Users/a/plain-1_2.txt") == "/Users/a/plain-1_2.txt")
+    #expect(TaskAttachments.shellPath("/a b/$(x)'\"`;&é.txt") == "/a\\ b/\\$\\(x\\)\\'\\\"\\`\\;\\&é.txt")
+    #expect(TaskAttachments.shellPath("/a\nb") == nil && TaskAttachments.shellPath("/a\u{1b}b") == nil && TaskAttachments.shellPath("") == nil)
+}

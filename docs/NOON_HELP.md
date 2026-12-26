@@ -78,7 +78,10 @@ npm, nvm, Volta and bun folders.
    press Return, a host's included, never into the project, and go when the
    task's workspace does. Claude Code and Codex are told where they are.
 3. **Work with the agent:** answer its questions and approvals in its
-   terminal.
+   terminal. To give it more files, drop them on its terminal, or press ⌘V
+   there with a screenshot copied: they are copied to the task's computer and
+   their paths appear in the agent's input. Nothing is sent until you press
+   Return.
 
 **What a task's workspace holds:** each task works in its own workspace, a
 fresh checkout of your project's current commit on its own branch (a Git

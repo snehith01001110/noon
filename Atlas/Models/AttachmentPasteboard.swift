@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
     static let dragTypes: [NSPasteboard.PasteboardType] = [.fileURL] + pictures
         + NSFilePromiseReceiver.readableDraggedTypes.map { .init($0) }
 
-    private static func files(_ pasteboard: NSPasteboard) -> [URL] {
+    static func files(_ pasteboard: NSPasteboard) -> [URL] {
         pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     }
     static func offer(_ pasteboard: NSPasteboard) -> TaskAttachments.Offer {
