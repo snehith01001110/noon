@@ -2,6 +2,7 @@
 //! agents named as the user sees them, each text bounded. Golden-tested in
 //! `agents::tests`.
 
+mod gaps;
 mod notes;
 mod patches;
 pub use notes::*;
@@ -165,6 +166,11 @@ fn brief_with(
             .map(|b| format!(" ({b})"))
             .unwrap_or_default()
     )];
+    // MP4: early, so that nothing longer takes its room.
+    sentences.extend(gaps::gap(
+        &shared.gaps,
+        "it may share files with you that aren't listed",
+    ));
     for task in live.iter().take(BRIEF_TASKS) {
         let files = task.files.added + task.files.modified + task.files.deleted;
         let named = who_asked(task, &mut goals);
@@ -181,13 +187,15 @@ fn brief_with(
                 None => format!("{named}: no changes listed yet, still {}", task.state),
             }
         } else {
+            let least = if shared.gaps.has(&task.task.session) {
+                "at least "
+            } else {
+                ""
+            };
+            let files = plural(files, "file", "files");
             match task.systems.first() {
-                Some(system) => format!(
-                    "{named}: {} in {}",
-                    plural(files, "file", "files"),
-                    system.name
-                ),
-                None => format!("{named}: {}", plural(files, "file", "files")),
+                Some(system) => format!("{named}: {least}{files} in {}", system.name),
+                None => format!("{named}: {least}{files}"),
             }
         };
         if let Some(touch) = task
@@ -507,11 +515,15 @@ pub const FILE_REPLY: usize = 1_000;
 /// changers ran to 100 KB).
 pub const FIND_REPLY: usize = 4_000;
 
-/// "As of 2 min ago." and why it may be incomplete.
-fn footer(now: i64, as_of: i64, behind: Option<&str>) -> String {
+/// "As of 2 min ago." and why it may be incomplete (`gap`: whose changes are missing,
+/// MP4, here since a reply's footer is never cut).
+fn footer(now: i64, as_of: i64, behind: Option<&str>, gap: Option<String>) -> String {
     let mut text = format!("As of {}.", ago(now, as_of));
     if let Some(behind) = behind {
         text.push_str(&format!(" {}{}.", behind[..1].to_uppercase(), &behind[1..]));
+    }
+    if let Some(gap) = gap {
+        text.push_str(&format!(" {gap}"));
     }
     text
 }
@@ -549,7 +561,8 @@ fn length(lines: &[String], footer: &str) -> usize {
     lines.iter().map(|l| l.chars().count() + 1).sum::<usize>() + footer.chars().count()
 }
 
-fn counts(files: &super::facts::FileCounts) -> String {
+/// `whole` false: there may be more than is listed (MP4).
+fn counts(files: &super::facts::FileCounts, whole: bool) -> String {
     let mut parts = Vec::new();
     for (n, what) in [
         (files.modified, "modified"),
@@ -561,7 +574,13 @@ fn counts(files: &super::facts::FileCounts) -> String {
         }
     }
     if parts.is_empty() {
-        "no changes".into()
+        if whole {
+            "no changes".into()
+        } else {
+            "no changes listed yet".into()
+        }
+    } else if !whole {
+        format!("{}, maybe more", parts.join(", "))
     } else {
         parts.join(", ")
     }
@@ -630,7 +649,7 @@ fn status_with(
     mut goals: usize,
 ) -> (Vec<String>, String) {
     let mut lines = Vec::new();
-    let mut mine = format!("Your task: {}", counts(&own.files));
+    let mut mine = format!("Your task: {}", counts(&own.files, !shared.gaps.own));
     if !own.systems.is_empty() {
         let systems: Vec<String> = own
             .systems
@@ -659,7 +678,7 @@ fn status_with(
             "- {} [{}]: {}",
             who_asked(task, &mut goals),
             task.state,
-            counts(&task.files)
+            counts(&task.files, !shared.gaps.has(&task.task.session))
         );
         if let Some(system) = task.systems.first() {
             line.push_str(&format!(" in {}", system.name));
@@ -719,6 +738,18 @@ fn status_with(
                 .collect();
             line.push_str(&format!(", conflicting with {}", after.join(", ")));
         }
+        if !order.unranked.is_empty() {
+            let names: Vec<String> = order
+                .unranked
+                .iter()
+                .take(2)
+                .map(|t| t.name.clone())
+                .collect();
+            line.push_str(&format!(
+                "; not placed: {}",
+                and_more(&names, order.unranked.len())
+            ));
+        }
         line.push('.');
         lines.push(line);
     }
@@ -728,7 +759,11 @@ fn status_with(
         .as_deref()
         .or(others.behind.as_deref())
         .or(shared.behind.as_deref());
-    (lines, footer(now, as_of, behind))
+    let gap = gaps::gap(
+        &shared.gaps,
+        "shared files and conflicts may be missing here and the merge order may change",
+    );
+    (lines, footer(now, as_of, behind, gap))
 }
 
 /// A touch's kind as a past verb.
@@ -761,10 +796,17 @@ pub fn file(facts: &FileFacts, now: i64) -> String {
         && facts.conflicts.is_empty()
     {
         // AF1: not an all-clear while others still work.
-        let mut line = format!(
-            "No other running task changed, touched or depends on {} yet.",
-            facts.path
-        );
+        let mut line = if facts.gaps.is_empty() {
+            format!(
+                "No other running task changed, touched or depends on {} yet.",
+                facts.path
+            )
+        } else {
+            format!(
+                "Noon knows of no other running task that changed, touched or depends on {}.",
+                facts.path
+            )
+        };
         if !facts.working.is_empty() {
             let shown: Vec<String> = facts
                 .working
@@ -835,7 +877,12 @@ pub fn file(facts: &FileFacts, now: i64) -> String {
     }
     lines_within(
         lines,
-        footer(now, facts.as_of, facts.behind.as_deref()),
+        footer(
+            now,
+            facts.as_of,
+            facts.behind.as_deref(),
+            gaps::gap(&facts.gaps, "a change to this file may be missing here"),
+        ),
         FILE_REPLY,
         "the rest was cut",
     )
@@ -874,7 +921,15 @@ pub fn find(found: &Found, limit: usize, now: i64) -> String {
     }
     lines_within(
         lines,
-        footer(now, found.as_of, found.behind.as_deref()),
+        footer(
+            now,
+            found.as_of,
+            found.behind.as_deref(),
+            gaps::gap(
+                &found.gaps,
+                "files and who changed them may be missing here",
+            ),
+        ),
         FIND_REPLY,
         "raise limit or narrow the query",
     )

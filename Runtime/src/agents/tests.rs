@@ -821,6 +821,7 @@ pub(super) fn no_shared() -> Shared {
             reason: None,
         },
         merge_order: None,
+        gaps: Default::default(),
         as_of: 0,
         behind: None,
     }

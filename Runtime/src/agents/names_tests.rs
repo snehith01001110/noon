@@ -78,6 +78,7 @@ fn a_path_cant_start_a_line() {
             name: system.into(),
             changed_by: vec![],
         }],
+        gaps: Default::default(),
         as_of: 0,
         behind: None,
     };

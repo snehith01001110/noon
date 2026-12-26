@@ -163,6 +163,7 @@ fn status_loses_nothing_to_a_goal() {
         position: 1,
         of: 2,
         conflicts_with: vec![],
+        unranked: vec![],
     });
     let merged = ["Merged into main since your copy was made: “Task z”.".to_owned()];
     let status =

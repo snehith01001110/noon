@@ -420,6 +420,11 @@ moments, and nothing otherwise:
   ("…/AtlasCore/Protocol.swift"), and is at most 240 characters. A task with no listed
   changes is said to be still working, with the file it last touched
   (the brief, `noon_file`), so "no changes" never reads as an all-clear.
+  A running task whose changes Noon couldn't list (never yet, or the last
+  listing failed or was cut off) is named in the brief and in every reply of
+  the three tools, however short ("Noon doesn't have all changes of “…”
+  yet, so …"); its counts read "at least" or "maybe more", and the merge
+  order says who isn't in it. That ends only with a listing that works (MP4).
   A task's name (which can be the title its agent gave the conversation)
   is told as its first line, at most 60 characters, with control,
   zero-width and direction characters removed and Noon's own quotation

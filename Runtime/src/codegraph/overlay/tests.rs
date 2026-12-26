@@ -1,4 +1,6 @@
 use super::*;
+
+mod listing;
 use crate::codegraph::store::{BaseMeta, FileRow, FileStatus, Status};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -562,18 +564,6 @@ fn a_task_s_changed_definitions_are_what_differs_from_the_base_s() {
     let capped = crate::codegraph::symbols::changes(&store, "s", 2).unwrap();
     assert!(capped.truncated);
     assert_eq!(capped.files.iter().map(|f| f.1.len()).sum::<usize>(), 2);
-}
-
-#[test]
-fn a_listing_that_fails_still_applies_the_named_paths() {
-    let (temp, _repo, mut store) = based(&[("a.js", "a\n")]);
-    // A folder that is no repository: Git can't list it.
-    let plain = temp.path().join("plain");
-    fs::create_dir(&plain).unwrap();
-    fs::write(plain.join("a.js"), "changed\n").unwrap();
-    let applied = apply(&mut store, &delta(&plain, &["a.js"], true), 1).unwrap();
-    assert!(applied.listing_failed.is_some() && applied.tracking_limited);
-    assert_eq!(overlay(&store), [("a.js".into(), "modified")]);
 }
 
 #[test]

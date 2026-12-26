@@ -20,10 +20,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 mod depends;
+mod gaps;
 mod merges;
 mod names;
 mod patches;
 pub use depends::Depends;
+pub use gaps::Gaps;
 pub use merges::{Arrived, Merged};
 #[cfg(test)]
 pub use names::short_title;
@@ -179,6 +181,7 @@ pub struct FileFacts {
     pub working: Vec<Working>,
     pub near: Vec<NearFile>,
     pub conflicts: Vec<Conflict>,
+    pub gaps: Gaps,
     pub as_of: i64,
     pub behind: Option<String>,
 }
@@ -221,6 +224,8 @@ pub struct MergePlace {
     pub of: usize,
     /// Merged after these, it conflicts with them (files each).
     pub conflicts_with: Vec<(TaskRef, usize)>,
+    /// Running tasks the order couldn't place.
+    pub unranked: Vec<TaskRef>,
 }
 
 /// `shared`: what this task shares with each other live task.
@@ -230,6 +235,7 @@ pub struct Shared {
     /// Its forecast against the project's branch.
     pub target: Forecast,
     pub merge_order: Option<MergePlace>,
+    pub gaps: Gaps,
     pub as_of: i64,
     pub behind: Option<String>,
 }
@@ -254,6 +260,7 @@ pub struct Found {
     pub query: String,
     pub files: Vec<FoundFile>,
     pub systems: Vec<FoundSystem>,
+    pub gaps: Gaps,
     pub as_of: i64,
     pub behind: Option<String>,
 }
@@ -753,11 +760,13 @@ impl Facts {
             working,
             near: Vec::new(),
             conflicts: Vec::new(),
+            gaps: Gaps::default(),
             as_of: 0,
             behind: None,
         };
         let mut stale = false;
         if let Some(store) = &store {
+            facts.gaps = self.gaps(store)?;
             for change in graph::changes(store, path.as_bytes(), &others)? {
                 as_of = as_of.max(change.observed_at);
                 stale |= change.stale;
@@ -816,6 +825,7 @@ impl Facts {
             with: Vec::new(),
             target: forecast_of(forecast.as_ref().and_then(|f| f.targets.get(&self.session))),
             merge_order: None,
+            gaps: Gaps::default(),
             as_of: 0,
             behind: None,
         };
@@ -824,6 +834,7 @@ impl Facts {
             shared.as_of = self.now;
             return Ok(shared);
         };
+        shared.gaps = self.gaps(&store)?;
         let mut stale = false;
         let overlays = graph::overlays(
             &store,
@@ -864,12 +875,14 @@ impl Facts {
             live.insert(self.session.clone());
             if let Some(order) = forecast::merge_order_of(forecast, &live) {
                 let of = order.first.len() + order.then.len();
+                let unranked = order.unknown.iter().map(|s| self.task_ref_of(s)).collect();
                 if let Some(index) = order.first.iter().position(|s| s == &self.session) {
                     shared.merge_order = Some(MergePlace {
                         first: true,
                         position: index + 1,
                         of,
                         conflicts_with: Vec::new(),
+                        unranked,
                     });
                 } else if let Some(index) = order.then.iter().position(|(s, _)| s == &self.session)
                 {
@@ -884,6 +897,7 @@ impl Facts {
                                 Some((self.task_ref_of(with.as_ref()?), *count))
                             })
                             .collect(),
+                        unranked,
                     });
                 }
             }
@@ -902,6 +916,7 @@ impl Facts {
             query: query.to_owned(),
             files: Vec::new(),
             systems: Vec::new(),
+            gaps: Gaps::default(),
             as_of: self.now,
             behind: None,
         };
@@ -910,6 +925,7 @@ impl Facts {
             found.behind = Some(NOT_INDEXED.into());
             return Ok(found);
         };
+        found.gaps = self.gaps(&store)?;
         if query.is_empty() {
             found.behind = self.behind(Some(&store), false)?;
             return Ok(found);
