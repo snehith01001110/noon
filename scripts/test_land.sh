@@ -217,16 +217,16 @@ run_land "${root}/fourth"
 expect 0 "pushed main to origin" "a rerun pushes"
 [ "$(heads)" = "${fourth_head} ${fourth_head}" ] && pass "origin has the fourth task" || fail "origin has the fourth task"
 
-[ -d "${root}/fourth" ] && pass "a worktree elsewhere stays" || fail "a worktree elsewhere stays"
-
 # Work outside Noon, in the folder for it: the worktree goes once all of it landed.
 mkdir "${root}/developer"
+run_land "${root}/fourth"
+expect 0 "now builds main" "a landed worktree elsewhere, a Noon workspace"
+[ -d "${root}/fourth" ] && pass "stays" || fail "stays"
 outside="${root}/developer/fifth"
 git -C "${root}/main" worktree add -q -b outside/fifth "${outside}" main
 printf 'build\ntarget\n*.key\n' >"${outside}/.gitignore"
 mkdir -p "${outside}/build/logs" "${outside}/deep/target"
 echo log >"${outside}/build/logs/a.log" && echo object >"${outside}/deep/target/a.o"
-echo mine >"${outside}/private.key"
 git -C "${outside}" add .gitignore && git -C "${outside}" commit -qm "fifth task"
 run_land "${outside}" --dry-run
 expect 0 "remove this worktree" "a dry run says the worktree would go"
@@ -236,6 +236,30 @@ run_land "${outside}"
 expect 3 "Play NOT updated" "with Play held up, the worktree isn't removed"
 [ -d "${outside}" ] && pass "it can be run again there" || fail "it can be run again there"
 git -C "${root}/play" checkout -q -- file.txt
+# Origin refuses the push of another commit: landed here only, so the worktree stays.
+echo more >"${outside}/more.txt" && git -C "${outside}" add more.txt && git -C "${outside}" commit -qm "more"
+printf '#!/bin/sh\nexit 1\n' >"${root}/origin.git/hooks/pre-receive"
+chmod +x "${root}/origin.git/hooks/pre-receive"
+run_land "${outside}"
+expect 4 "pushing it to origin failed" "a refused push from there"
+[ -d "${outside}" ] && pass "keeps the worktree" || fail "keeps the worktree"
+# Somebody commits in it during the push.
+cat >"${root}/origin.git/hooks/pre-receive" <<EOF
+#!/bin/sh
+unset GIT_DIR GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+echo late >"${outside}/late.txt"
+git -C "${outside}" add late.txt && git -C "${outside}" commit -qm late
+EOF
+run_land "${outside}"
+expect 0 "it changed while it landed" "a commit made during the push"
+[ -e "${outside}/late.txt" ] && pass "keeps the worktree and the commit" || fail "keeps the worktree and the commit"
+rm "${root}/origin.git/hooks/pre-receive"
+git -C "${root}/main" worktree add -q --detach "${outside}/build/inner" main
+run_land "${outside}"
+expect 0 "another worktree is inside it" "a worktree inside its build folder"
+[ -d "${outside}/build/inner" ] && pass "keeps both" || fail "keeps both"
+git -C "${root}/main" worktree remove "${outside}/build/inner"
+echo mine >"${outside}/private.key"
 run_land "${outside}"
 expect 0 "private.key" "an ignored file that isn't build output is named"
 [ -e "${outside}/private.key" ] && pass "and keeps the worktree" || fail "and keeps the worktree"
@@ -254,6 +278,16 @@ expect 0 "removed the worktree" "a landed worktree outside Noon is removed"
   pass "its folder and its branch are gone" || fail "its folder and its branch are gone"
 git -C "${root}/main" cat-file -e main:.gitignore && [ "$(git -C "${root}/main" rev-parse main)" = "$(git -C "${root}/origin.git" rev-parse main)" ] &&
   pass "its work is on main, here and on origin" || fail "its work is on main, here and on origin"
+
+# The Play folder is in that folder too, and could be on a branch.
+git -C "${root}/main" worktree move "${root}/play" "${root}/developer/play"
+ln -s "${root}/developer/play" "${root}/play"
+git -C "${root}/play" switch -q -c by-mistake
+echo oops >"${root}/play/oops.txt" && git -C "${root}/play" add oops.txt && git -C "${root}/play" commit -qm oops
+before=$(heads)
+run_land "${root}/developer/play"
+expect 1 "this is the Play folder" "refused in the Play folder"
+[ -e "${root}/developer/play/oops.txt" ] && [ "$(heads)" = "${before}" ] && pass "which stays, and nothing moved" || fail "which stays, and nothing moved"
 
 if [ "${failures}" -gt 0 ]; then
   echo "test_land: ${failures} failed"

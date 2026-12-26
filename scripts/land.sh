@@ -8,7 +8,7 @@
 #   scripts/land.sh --keep     # land, and keep a worktree of ~/Developer (below)
 #
 # It refuses, with the reason and exit 1, when the workspace is on `main`, isn't on a
-# branch or has uncommitted changes; when its branch doesn't contain `main`, or
+# branch, is the Play folder or has uncommitted changes; when its branch doesn't contain `main`, or
 # `origin`'s `main` (fetched first; take it first: a conflict needs judgement, so it
 # never merges for you); when the main checkout (the repository's first worktree) isn't
 # clean and on `main`; when the static checks (`scripts/verify.sh static`, of the tree
@@ -114,6 +114,8 @@ else
   merge_plan="fast-forward ${target} in ${main_dir}: ${main_commit:0:8} → ${head:0:8} ($(git rev-list --count "${main_commit}..${head}") commits of ${branch})"
 fi
 play="${ATLAS_LAND_PLAY:-${HOME}/Developer/atlas-play}"
+[ ! -d "${play}" ] || [ "$(cd "${play}" && pwd -P)" != "$(pwd -P)" ] ||
+  refuse "this is the Play folder, which is only built; move the branch to a worktree of its own"
 outside=0
 parent=$(cd "${ATLAS_LAND_OUTSIDE:-${HOME}/Developer}" 2>/dev/null && pwd -P || true)
 if [ "${keep}" = 0 ] && [ -n "${parent}" ] && [ "$(dirname "$(pwd -P)")" = "${parent}" ]; then outside=1; fi
@@ -187,6 +189,11 @@ remove_outside() {
     say "kept ${here}: it changed while it landed; run this again"
     return
   fi
+  while read -r other; do
+    case "$(cd "${other}" 2>/dev/null && pwd -P)/" in
+      "$(pwd -P)/"?*) say "kept ${here}: another worktree is inside it (${other})"; return ;;
+    esac
+  done < <(git worktree list --porcelain | sed -n 's/^worktree //p')
   # Ignored files go with it: only what a build makes again.
   other=$(git status --porcelain --ignored=matching | sed -n 's/^!! //p' |
     grep -vE '(^|/)(build|target|\.build|\.swiftpm|DerivedData|node_modules|__pycache__|xcuserdata|\.DS_Store|[^/]*\.xcframework)/?"?$' || true)
