@@ -84,7 +84,7 @@
     }
   },
   "limits": {
-    "runtime": 111,
+    "runtime": 81,
     "mac-phone-gateway": 250,
     "iphone-link": 235,
     "push": 65
@@ -123,7 +123,7 @@
     "Zlib OR Apache-2.0 OR MIT"
   ],
   "sources": [
-    "git+https://github.com/snehith01001110/ISO-Framework.git?rev=8f950bbf883ae35db5e28c206d9d9c8c3528de23#8f950bbf883ae35db5e28c206d9d9c8c3528de23",
+    "git+https://github.com/snehith01001110/ISO-Framework.git?rev=17812157d463cc30be2570513c20891e2fc2fc92#17812157d463cc30be2570513c20891e2fc2fc92",
     "registry+https://github.com/rust-lang/crates.io-index"
   ],
   "restricted_usage": {
@@ -173,29 +173,29 @@
       "id": "GHSA-9v2v-w4v3-3qqq",
       "name": "iroh",
       "version": "1.7.0",
-      "reason": "Upstream fixed relay client credential logging in 1.5.0. The locked iroh 1.7.0 uses iroh-relay 1.7.0, whose source and regression test contain the fix.",
-      "expires": "2027-01-24"
+      "reason": "Upstream fixed relay client credential logging in 1.5.0; its advisory lists the fix as 1.5, which the check does not infer from. The locked iroh 1.7.0 uses iroh-relay 1.7.0, whose own test that proxy credentials are not logged passed on December 25, 2026.",
+      "expires": "2027-03-25"
     },
     {
       "id": "GHSA-9v2v-w4v3-3qqq",
       "name": "iroh-relay",
       "version": "1.7.0",
-      "reason": "Upstream fixed relay client credential logging in 1.5.0. The locked iroh-relay 1.7.0 source and regression test contain the fix.",
-      "expires": "2027-01-24"
+      "reason": "Upstream fixed relay client credential logging in 1.5.0; its advisory lists the fix as 1.5, which the check does not infer from. The own test of the locked iroh-relay 1.7.0 that proxy credentials are not logged passed on December 25, 2026.",
+      "expires": "2027-03-25"
     },
     {
       "id": "GHSA-gcjm-h3jh-p2vc",
       "name": "sparkle",
       "version": "2.11.1",
-      "reason": "The advisory applies to signed installer package updates. Noon's public release history and appcast tooling use ZIP archives containing app bundles exclusively.",
-      "expires": "2027-01-24"
+      "reason": "The advisory applies to signed installer package updates. Every published Noon release through 0.7.0 is a ZIP of the app bundle, as is the appcast's one item, so no signed package exists to replay. Checked December 25, 2026.",
+      "expires": "2027-03-25"
     },
     {
       "id": "GHSA-jq43-q8mx-r7mq",
       "name": "swiftterm",
       "version": "1.21.0",
-      "reason": "The vendored upstream revision 222bb3b8 descends from the advisory's fixed commit a94e6b24. The vendor provenance check verifies the pinned source and local patch.",
-      "expires": "2027-01-24"
+      "reason": "The vendored upstream revision 222bb3b8 descends from the advisory's fixed commit a94e6b24. The vendor provenance check verifies the pinned source and local patch, and TerminalReplayTests fails if a title or an unknown status request is sent back.",
+      "expires": "2027-03-25"
     },
     {
       "id": "RUSTSEC-2026-0543",

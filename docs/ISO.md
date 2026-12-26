@@ -2,15 +2,15 @@
 
 Atlas creates and removes task workspaces through `iso-code` 0.2.0 from the
 open-source ISO repository (github.com/snehith01001110/ISO-Framework, local
-checkout `~/Documents/ISO`), pinned to commit `8f950bb` (WL1: the owned profile has no
-worktree count limit, and `forget_owned`; on ISO's branch
-`owned-no-count-limit`) in
+checkout `~/Documents/ISO`), pinned to commit `1781215` on ISO's `main` in
 `Runtime/Cargo.toml` and `Runtime/Cargo.lock`. ISO is the source of truth and
 Atlas carries no copy; the safety fixes and the owned-worktree profile
 (`Manager::create_owned`, the `restricted` module) that Atlas used to vendor
 are in ISO's history. Atlas builds it with `default-features = false`, so
 `attach`, `delete`, `gc` and the built-in setup adapters aren't compiled in.
-The first build on a new machine fetches it from GitHub.
+The owned profile uses OS filesystem probes and preserves the UTC timestamp
+format used by older workspace state. The first build on a new machine fetches
+the pin from GitHub.
 
 ## Who owns what
 
