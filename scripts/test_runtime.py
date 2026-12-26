@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -179,6 +180,21 @@ class Client:
         for stream in (self.process.stdin,self.process.stdout,self.process.stderr):
             stream.close()
         self.reader.join(timeout=1)
+
+def private_profiles(test):
+    """Every runtime `test` starts, a relaunched one too, finds Codex's and Claude Code's
+    folders in one of its own: deleting a task looks for its history there, and in the
+    account's it would meet the user's agents (Codex holds a lock while it opens one).
+    The login shell's word wins over the environment's, so zsh gets no profile either."""
+    folder = tempfile.TemporaryDirectory(prefix='atlas-profiles-')
+    test.addCleanup(folder.cleanup)
+    places = {name: str(Path(folder.name).resolve() / place) for name, place in
+              [('CODEX_HOME', 'codex'), ('CLAUDE_CONFIG_DIR', 'claude'), ('ZDOTDIR', 'zsh')]}
+    for place in places.values():
+        os.mkdir(place)
+    changed = patch.dict(os.environ, places)
+    changed.start()
+    test.addCleanup(changed.stop)
 
 class RuntimeTests(unittest.TestCase):
     def setUp(self):

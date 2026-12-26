@@ -19,6 +19,7 @@ RUNTIME_GIT = os.environ.get('ATLAS_TEST_GIT', '/usr/bin/git')
 
 class CleanupPreviewTests(unittest.TestCase):
     def setUp(self):
+        runtime.private_profiles(self)
         fixtures=Path(os.environ.get('ATLAS_TEST_TMPDIR',runtime.ROOT/'build/test-fixtures')).resolve()
         fixtures.mkdir(parents=True,exist_ok=True)
         # Explicit creation prevents tempfile silently falling back when TMPDIR
