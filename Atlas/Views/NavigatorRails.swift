@@ -333,7 +333,7 @@ struct ProjectRail: View {
                 if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
                 store.workspace.workbench.activate(.map)
             }
-            Button("Refresh Map") { store.inspections(forProject: id).refreshArchitecture(projectID: id); store.inspections(forProject: id).refreshGraph(projectID: id) }
+            Button("Refresh Map") { store.inspections(forProject: id).refreshArchitecture(projectID: id) }
                 .disabled(store.connection(forProject: id)?.ready != true)
         }
         Divider()

@@ -24,10 +24,6 @@ private func owner(_ id: String = "s", project: String = "p", integration: Strin
         "integration": integration.map(JSONValue.string) ?? .null, "program": .string("/bin/sh"), "args": .array([]), "workspace": .string("/fixture/\(id)"), "branch": .string("atlas/\(id)"),
         "state": .string("running"), "created_at": .number(1), "attention": .bool(false)]).decode(SessionRecord.self)
 }
-private func member(_ path: Data) throws -> GraphFile {
-    try JSONValue.object(["id": .string(WorkspaceFileIdentity.graphFileID(projectID: "p", reviewFileID: path.base64EncodedString())!),
-                          "path": .string("not an identity"), "kind": .string("regular")]).decode(GraphFile.self)
-}
 
 @Test func codexMetadataRequiresExactIntegrationAndNeverEstablishesEdits() throws {
     var fields: [String: JSONValue] = ["seq": .number(1), "session_id": .string("s"), "project_id": .string("p"),
@@ -117,12 +113,6 @@ private func member(_ path: Data) throws -> GraphFile {
     #expect(timeline.observations.allSatisfy { $0.belongs(to: session) })
     let map = AgentMapActivity.observed(timeline.observations, sessions: [session])
     #expect(map.readFiles.isEmpty && map.editedFiles.isEmpty && map.searches == 0)
-    let targets = ActivityAttribution.resolve(timeline.observations, sessions: [session], projectID: "p", revision: "r1",
-        membership: ["src": [try member(file)]], membershipComplete: true)
-    #expect(targets[1]?.areaID == "src")
-    #expect(targets[3]?.areaID == nil)
-    #expect(ActivityAttribution.resolve(timeline.observations, sessions: [try owner(project: "foreign")], projectID: "p",
-        revision: "r1", membership: ["src": [try member(file)]], membershipComplete: true).isEmpty)
 }
 
 @Test func workspaceWatchObservationsValidateForAnyIntegration() throws {
@@ -189,26 +179,20 @@ private func member(_ path: Data) throws -> GraphFile {
     #expect(timeline.cursor?.hasSuffix(":3") == true)
 }
 
-@Test func mapActivityRequiresExactOwnerAndCurrentMembershipAndKeepsReadsWithoutEdits() throws {
+@Test func mapActivityRequiresTheExactOwnerAndKeepsReadsWithoutEdits() throws {
     let file = Data("src/main.js".utf8)
     let read = try event(1, file: file).decode(ActivityObservation.self)
     let edit = try event(2, session: "foreign", file: file, kind: "edit").decode(ActivityObservation.self)
     let session = try owner()
-    let target = ActivityTarget(sessionID: "s", projectID: "p", fileID: "file", areaID: "src", revision: "r1")
-    let node = GraphNodeID(projectID: "p", areaID: "src")
-    let value = AgentMapActivity.observed([read, edit, read], sessions: [session], targets: [1: target], area: node, revision: "r1")
+    let value = AgentMapActivity.observed([read, edit, read], sessions: [session])
     #expect(value.readFiles.count == 1 && value.editedFiles.isEmpty)
     #expect(value.summary == "Read 1")
-    #expect(AgentMapActivity.observed([read], sessions: [session], targets: [1: target], area: node, revision: "r2").latest == nil)
-    #expect(AgentMapActivity.observed([read], sessions: [session], area: node, revision: "r1").latest == nil)
     #expect(AgentMapActivity.observed([read], sessions: [try owner(project: "other")]).latest == nil)
     #expect(AgentMapActivity.observed([read], sessions: [try owner(integration: nil)]).latest == nil)
-    // A workspace observation is still useful when membership cannot place it on an area.
     #expect(AgentMapActivity.observed([read], sessions: [session]).readFiles.count == 1)
     let unscoped = try JSONValue.object(["seq": .number(3), "session_id": .string("s"), "project_id": .string("p"),
         "at": .number(1), "source": .string("claude_hooks"), "kind": .string("read"), "value": .string("Read")]).decode(ActivityObservation.self)
     #expect(AgentMapActivity.observed([unscoped], sessions: [session]).summary == "Read (unmapped)")
-    #expect(AgentMapActivity.observed([unscoped], sessions: [session], area: node, revision: "r1").latest == nil)
 }
 
 @Test func claudeTurnFailuresAcceptOnlyBoundedCategoriesAndDisplayProviderError() throws {
@@ -299,25 +283,6 @@ private func member(_ path: Data) throws -> GraphFile {
     #expect(timeline.cursor == cursor && timeline.observations.count == 512)
 }
 
-@Test func activityAttributionRequiresExactOwnershipAndCompleteCurrentMembership() throws {
-    let path = Data([0x73, 0x72, 0x63, 0x2f, 0xff]), file = try member(path)
-    let events = try [event(1, file: path), event(2, project: "q", file: path), event(3, session: "unknown", file: path),
-                      event(4, file: Data("src/new.js".utf8)), event(5)].map { try $0.decode(ActivityObservation.self) }
-    let sessions = [try owner()]
-    let targets = ActivityAttribution.resolve(events, sessions: sessions, projectID: "p", revision: "r1", membership: ["old": [file]], membershipComplete: true)
-    #expect(targets[1]?.areaID == "old" && targets[1]?.revision == "r1")
-    #expect(targets[2] == nil && targets[3] == nil && targets[4]?.areaID == nil && targets[5]?.areaID == nil)
-    for (revision, membership, complete) in [(nil, ["old": [file]], true), ("r1", ["old": [file]], false),
-                                            ("r1", ["old": [file], "other": [file]], true), ("r2", ["old": []], true)] {
-        let result = ActivityAttribution.resolve(events, sessions: sessions, projectID: "p", revision: revision, membership: membership, membershipComplete: complete)
-        #expect(result[1]?.areaID == nil && result[1]?.revision == nil)
-    }
-    let regrouped = ActivityAttribution.resolve(events, sessions: sessions, projectID: "p", revision: "r2", membership: ["new": [file]], membershipComplete: true)
-    #expect(regrouped[1]?.areaID == "new" && regrouped[1]?.revision == "r2")
-    let wrongOwner = ActivityAttribution.resolve(events, sessions: [try owner(project: "q")], projectID: "p", revision: "r1", membership: ["old": [file]], membershipComplete: true)
-    #expect(wrongOwner.isEmpty)
-}
-
 @Test func activityByteLimitAndNonUTF8SlashHeavyIdentityUseWireEncoding() throws {
     let raw = Data(repeating: 0xff, count: 2048)
     var timeline = ActivityTimeline()
@@ -333,11 +298,8 @@ private func member(_ path: Data) throws -> GraphFile {
 @Test func activityProviderProvenanceRequiresMatchingSessionIntegration() throws {
     let raw = Data("a.js".utf8)
     let record = try event(1, file: raw).decode(ActivityObservation.self)
-    let file = try member(raw)
     for integration in [nil, "codex_hooks"] as [String?] {
-        let targets = ActivityAttribution.resolve([record], sessions: [try owner(integration: integration)],
-            projectID: "p", revision: "r", membership: ["a": [file]], membershipComplete: true)
-        #expect(targets.isEmpty)
+        #expect(!record.belongs(to: try owner(integration: integration)))
     }
     #expect(record.belongs(to: try owner()))
 }
@@ -356,9 +318,6 @@ private func member(_ path: Data) throws -> GraphFile {
     let records = kinds.enumerated().map { record(Int64($0.offset + 1), kind: $0.element) }
     try timeline.apply(activityPage(records, position: Int64(records.count)), requestedCursor: nil)
     #expect(timeline.observations.allSatisfy { $0.actorID == "child" && $0.callID == "call-1" })
-    let targets = ActivityAttribution.resolve(timeline.observations, sessions: [try owner()], projectID: "p",
-        revision: "r", membership: [:], membershipComplete: true)
-    #expect(targets.count == kinds.count && targets.values.allSatisfy { $0.areaID == nil && $0.fileID == nil })
     let cursor = timeline.cursor
     for raw in [record(8, kind: "tool_started", file: Data("README.md".utf8).base64EncodedString()),
                 record(8, kind: "tool_finished", actor: "bad\nactor"),

@@ -1,22 +1,7 @@
 import AtlasCore
 import Foundation
 
-struct GraphPageKey: Hashable, Sendable {
-    let projectID: String
-    let revision: String
-    let areaID: String
-    let cursor: String?
-}
-
-struct GraphEvidenceKey: Hashable, Sendable {
-    let projectID: String
-    let revision: String
-    let edgeID: String
-    let cursor: String?
-}
-
 enum InspectionKey: Hashable, Sendable {
-    case graph(String)
     case changes(String)
     case diff(sessionID: String, fileID: String)
     /// PL8: one file of Changes' whole-change scroll, with syntax spans when the runtime
@@ -24,8 +9,6 @@ enum InspectionKey: Hashable, Sendable {
     case patch(sessionID: String, fileID: String)
     /// On demand only; never scheduled by the refresh timer.
     case integration(String)
-    case files(GraphPageKey)
-    case evidence(GraphEvidenceKey)
     /// The project's architecture headers and job; the loader also fetches and
     /// validates a changed publication into `ArchitectureSnapshots`.
     case architecture(String)
@@ -101,12 +84,9 @@ struct RuntimeInspectionLoader: InspectionLoading {
     /// SP2: the reply undecoded, for `InspectionReply.prepare` to decode off the main actor and size by its bytes.
     func inspectPayload(_ key: InspectionKey, refresh: Bool) async throws -> InspectionPayload {
         if case .architecture(let projectID) = key { return try await architecture(projectID) }
-        let version = await client.graphSchemaVersion()
         let method: String
         let params: JSONValue
         switch key {
-        case .graph(let id):
-            method = "project.graph"; params = .object(["id": .string(id)])
         case .changes(let id):
             method = "session.changes"; params = .object(["id": .string(id)])
         case .diff(let id, let fileID):
@@ -116,12 +96,6 @@ struct RuntimeInspectionLoader: InspectionLoading {
             params = .object(["id": .string(id), "file_id": .string(fileID)].merging(await client.supportsDiffHighlights() ? ["highlight": .bool(true)] : [:]) { $1 })
         case .integration(let id):
             method = "session.integration.preflight"; params = .object(["id": .string(id)])
-        case .evidence(let page):
-            method = "project.graph.evidence"
-            var fields: [String: JSONValue] = ["id": .string(page.projectID), "revision": .string(page.revision),
-                "edge_id": .string(page.edgeID), "limit": .number(200)]
-            if let cursor = page.cursor { fields["cursor"] = .string(cursor) }
-            params = .object(fields)
         case .architecture:
             throw RuntimeFailure("Architecture reads are handled separately.")
         case .fileList(let root, let dirID, let includeIgnored):
@@ -194,23 +168,8 @@ struct RuntimeInspectionLoader: InspectionLoading {
             method = "files.find"
             params = .object(["root": Self.rootParam(request.root), "query": .string(request.query),
                               "limit": .number(Double(GoToFileList.limit))])
-        case .files(let page):
-            method = "project.graph.files"
-            var fields: [String: JSONValue] = ["id": .string(page.projectID), "revision": .string(page.revision),
-                                              "area_id": .string(page.areaID), "limit": .number(200)]
-            if let cursor = page.cursor { fields["cursor"] = .string(cursor) }
-            params = .object(fields)
         }
-        var effective = params
-        if version == 2 && method.hasPrefix("project.graph"), case .object(var fields) = params {
-            fields["schema_version"] = .number(2)
-            if case .graph = key {
-                if refresh { fields["refresh"] = .bool(true) }
-                if await client.supportsGraphCoverage() { fields["coverage_version"] = .number(1) }
-            }
-            effective = .object(fields)
-        }
-        return .reply(try await client.requestReply(method, params: effective, timeout: 25))
+        return .reply(try await client.requestReply(method, params: params, timeout: 25))
     }
 
     static func rootParam(_ root: FilesRoot) -> JSONValue { root.param }
@@ -275,11 +234,8 @@ struct InspectionReply: Sendable {
     var footprint: Result<SessionFootprint?, any Error>? = nil
     /// `files.highlight`'s spans (HL1), unpacked here, off the main actor.
     var highlight: Result<HighlightResult, any Error>? = nil
-    /// SP2: the code graph, a merge check and the graph's pages, decoded here too.
-    var graph: Result<ProjectGraphSnapshot, any Error>? = nil
+    /// SP2: a merge check, decoded here too.
     var integration: Result<IntegrationPreflight, any Error>? = nil
-    var evidence: Result<GraphEvidencePage, any Error>? = nil
-    var graphFiles: Result<GraphFilesPage, any Error>? = nil
 
     static func prepare(_ key: InspectionKey, _ payload: InspectionPayload) async throws -> InspectionReply {
         try await Task.detached(priority: .userInitiated) {
@@ -308,13 +264,9 @@ struct InspectionReply: Sendable {
             var wholeMapLive: Result<WholeMapLive, any Error>?
             var coordination: Result<Coordination?, any Error>?
             var footprint: Result<SessionFootprint?, any Error>?
-            var graph: Result<ProjectGraphSnapshot, any Error>?, integration: Result<IntegrationPreflight, any Error>?
-            var evidence: Result<GraphEvidencePage, any Error>?, graphFiles: Result<GraphFilesPage, any Error>?
+            var integration: Result<IntegrationPreflight, any Error>?
             switch key {
-            case .graph: graph = Result { try json.decode(ProjectGraphSnapshot.self) }
             case .integration: integration = Result { try json.decode(IntegrationPreflight.self) }
-            case .evidence: evidence = Result { try json.decode(GraphEvidencePage.self) }
-            case .files: graphFiles = Result { try json.decode(GraphFilesPage.self) }
             case .changes: changes = Result { try json.decode(WorkspaceChanges.self) }
             case .patch:
                 patch = Result {
@@ -345,7 +297,7 @@ struct InspectionReply: Sendable {
                                    fileList: fileList, file: file, repository: repository, entityFiles: entityFiles, found: found,
                                    wholeMapFiles: wholeMapFiles, wholeMapFileLines: wholeMapFileLines, wholeMapLive: wholeMapLive,
                                    coordination: coordination, footprint: footprint, highlight: highlight,
-                                   graph: graph, integration: integration, evidence: evidence, graphFiles: graphFiles)
+                                   integration: integration)
         }.value
     }
 }

@@ -34,8 +34,6 @@ public final class RuntimeClient: @unchecked Sendable {
     private var shutdownRequested = false
     /// The task service's diagnostics on disk (RG3), written on `queue`.
     private let log: RuntimeLogFile
-    private var graphVersion = 1
-    private var graphCoverageAvailable = false
     private var activityAvailable = false
     private var integrationPreflightAvailable = false
     private var integrationMergeAvailable = false
@@ -93,7 +91,7 @@ public final class RuntimeClient: @unchecked Sendable {
     // These read-only methods use the runtime's bounded inspection workers.
     // Keep reservations until the wire response, including after a local timeout.
     private static let inspectionMethods: Set<String> = [
-        "project.graph", "project.graph.files", "project.graph.evidence", "host.folders",
+        "host.folders",
         "session.changes", "session.diff", "session.integration.preflight",
         "project.architecture.evidence", "files.list", "files.read", "files.bytes", "files.locate", "project.repository.status", "project.repository.log",
         "files.find", "project.architecture.files", "files.highlight", "project.repository.commit", "project.repository.commit_diff",
@@ -588,8 +586,6 @@ public final class RuntimeClient: @unchecked Sendable {
             connectedRuntimeVersion = runtimeVersion
             log.note("\(Self.appDescription) connected to task service \(runtimeVersion), process \(process.processIdentifier)")
         }
-        let version: Int
-        if case .array(let capabilities) = hello["capabilities"], capabilities.contains(.string(RuntimeCapability.projectGraphGenerations.rawValue)) { version = 2 } else { version = 1 }
         await withCheckedContinuation { continuation in
             queue.async { [self] in
                 // An older hello cannot replace the latest accepted negotiation or
@@ -598,7 +594,6 @@ public final class RuntimeClient: @unchecked Sendable {
                     continuation.resume()
                     return
                 }
-                graphVersion = version
                 taskContextAvailable = false; taskCopiesAvailable = false; diffHighlightsAvailable = false
                 toolsCheckAvailable = false
                 filesAvailable = false
@@ -659,7 +654,6 @@ public final class RuntimeClient: @unchecked Sendable {
                     taskCopiesAvailable = capabilities.contains(.string(RuntimeCapability.taskCopiesV1.rawValue))
                     diffHighlightsAvailable = capabilities.contains(.string(RuntimeCapability.diffHighlightsV1.rawValue))
                     toolsCheckAvailable = capabilities.contains(.string(RuntimeCapability.toolsCheckV1.rawValue))
-                    graphCoverageAvailable = version == 2 && capabilities.contains(.string(RuntimeCapability.projectGraphScopeCoverageV1.rawValue))
                 }
                 continuation.resume()
             }
@@ -704,16 +698,6 @@ public final class RuntimeClient: @unchecked Sendable {
         guard operation != .inspect else { throw RuntimeFailure("Use read-only workspace inspection.") }
         let response = try await request(operation.method, params: .object(["id": .string(sessionID)]), timeout: timeout)
         return try WorkspaceRecoveryOutcome(response: response, sessionID: sessionID, operation: operation)
-    }
-    public func graphSchemaVersion() async -> Int {
-        await withCheckedContinuation { continuation in
-            queue.async { [self] in continuation.resume(returning: graphVersion) }
-        }
-    }
-    public func supportsGraphCoverage() async -> Bool {
-        await withCheckedContinuation { continuation in
-            queue.async { [self] in continuation.resume(returning: graphCoverageAvailable) }
-        }
     }
     public func supportsIntegrationPreflight() async -> Bool {
         await withCheckedContinuation { continuation in

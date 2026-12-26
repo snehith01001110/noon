@@ -94,13 +94,15 @@ private let project = "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44"
     }
 }
 
-@Test func targetAreasBecomeTheirSystems() throws {
+/// A task started from areas, before systems replaced them: its popover marks those no system carries.
+@Test func requestedAreasNotOnTheMapAreFoundByTheirSystemsKeys() throws {
     let p = try fastAPI()
     let group = try #require(p.entities.first { $0.kind == .sourceGroup && $0.legacyAreaKey != nil })
     let key = try #require(group.legacyAreaKey)
     let suffix = String(key.drop(while: { $0 != ":" }).dropFirst())
     let prefix = String(key.prefix(while: { $0 != ":" }))
     let area = "\(prefix):\(project):\(suffix)"
-    let adopted = ArchitectureTaskContext.entityIDs(forAreaIDs: [area, area, "dir:\(project):bm9uZQ", "dir:foreign:x"], projectID: project, publication: p)
-    #expect(adopted.ids == [group.id] && adopted.unmatched == 2)
+    let gone = "dir:\(project):bm9uZQ", foreign = "dir:foreign:x"
+    let scope = TaskScope(projectID: project, areas: [area, gone, foreign].map { .init(id: $0, name: "Named") })
+    #expect(scope.missingAreaIDs(in: p) == [gone, foreign])
 }

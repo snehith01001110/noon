@@ -63,9 +63,9 @@ final class AtlasStore: ObservableObject, TickPublishing {
     @Published var showRemoveAllData = false
     @Published private(set) var newTaskContext = TaskCreationContext(projectID: nil)
     var newTaskPrompt = ""
-    func beginTask(projectID: String? = nil, areaID: String? = nil, title: String = "") {
+    func beginTask(projectID: String? = nil, title: String = "") {
         newTaskPrompt = title
-        newTaskContext = projectID.map { TaskCreationContext(projectID: $0, areaID: areaID) }
+        newTaskContext = projectID.map { TaskCreationContext(projectID: $0) }
             ?? TaskCreationContext.resolve(selection: workspace.state.selection, canvasScope: workspace.state.canvasScope)
         showNewTask = true
     }

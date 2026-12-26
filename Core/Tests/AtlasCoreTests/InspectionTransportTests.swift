@@ -2,8 +2,7 @@ import Foundation
 import Testing
 @testable import AtlasCore
 
-private let inspectionMethods = ["project.graph", "project.graph.files", "project.graph.evidence",
-                                 "session.changes", "session.diff", "session.integration.preflight",
+private let inspectionMethods = ["session.changes", "session.diff", "session.integration.preflight",
                                  "files.list", "files.read", "files.find", "project.architecture.files",
                                  "project.map.files", "project.map.edges", "project.map.live", "project.map.live_edges",
                                  "project.coordination.read"]
@@ -17,8 +16,7 @@ private func withInspectionFixture(_ body: (RuntimeClient) async throws -> Void)
     #!/usr/bin/env python3
     import json, os, sys
     held, count, released = [], 0, False
-    methods = {'project.graph', 'project.graph.files', 'project.graph.evidence',
-               'session.changes', 'session.diff', 'session.integration.preflight',
+    methods = {'session.changes', 'session.diff', 'session.integration.preflight',
                'files.list', 'files.read', 'files.find', 'project.architecture.files',
                'project.map.files', 'project.map.edges', 'project.map.live', 'project.map.live_edges',
                'project.coordination.read'}
@@ -80,7 +78,7 @@ func delayedInspectionKeepsConnectionAndDeduplicatesUntilLateReply(method: Strin
 @Test func timedOutInspectionsKeepTwoWireSlotsWhileControlsRemainAvailable() async throws {
     try await withInspectionFixture { client in
         for identity in ["first", "second"] {
-            do { _ = try await client.request("project.graph", params: .object(["id": .string(identity)]), timeout: 0.05); Issue.record("Inspection should time out") }
+            do { _ = try await client.request("session.changes", params: .object(["id": .string(identity)]), timeout: 0.05); Issue.record("Inspection should time out") }
             catch { #expect(error.localizedDescription.contains("timed out")) }
         }
         for method in inspectionMethods {
@@ -90,7 +88,7 @@ func delayedInspectionKeepsConnectionAndDeduplicatesUntilLateReply(method: Strin
         let control = try await client.request("session.stop")
         #expect(control["inspection_count"] == .number(2))
         _ = try await client.request("release")
-        let recovered = try await client.request("project.graph")
+        let recovered = try await client.request("session.changes")
         #expect(recovered["inspection_count"] == .number(3))
     }
 }
@@ -110,7 +108,7 @@ func delayedInspectionKeepsConnectionAndDeduplicatesUntilLateReply(method: Strin
 
 @Test func actualExitStillDisconnectsAfterAnInspectionTimeout() async throws {
     try await withInspectionFixture { client in
-        do { _ = try await client.request("project.graph", timeout: 0.05); Issue.record("Inspection should time out") }
+        do { _ = try await client.request("session.changes", timeout: 0.05); Issue.record("Inspection should time out") }
         catch { #expect(error.localizedDescription.contains("timed out")) }
         do { _ = try await client.request("exit"); Issue.record("Runtime exit should disconnect") }
         catch { #expect(error.localizedDescription.contains("disconnected")) }

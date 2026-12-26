@@ -101,7 +101,7 @@ func inspectionTimeoutPreservesTwoLiveSessionsAndRestartedHistory() async throws
         if request['method'] == 'shutdown':
             shutdown_id = request['id']
         with lock:
-            if request['method'] in ('project.graph', 'session.changes'):
+            if request['method'] in ('project.repository.status', 'session.changes'):
                 delayed.add(request['id'])
         child.stdin.write(json.dumps(request).encode() + b'\n')
         child.stdin.flush()
@@ -130,7 +130,7 @@ func inspectionTimeoutPreservesTwoLiveSessionsAndRestartedHistory() async throws
         }
         let before = try await client.snapshot()
         let outputsBefore = try await [terminalBytes(client, first), terminalBytes(client, second)]
-        for (method, id) in [("project.graph", project["id"]), ("session.changes", .string(first))] {
+        for (method, id) in [("project.repository.status", project["id"]), ("session.changes", .string(first))] {
             do { _ = try await client.request(method, params: .object(["id": id]), timeout: 0.05); Issue.record("Delayed inspection should time out") }
             catch { #expect(error.localizedDescription.contains("timed out")) }
         }
@@ -141,7 +141,7 @@ func inspectionTimeoutPreservesTwoLiveSessionsAndRestartedHistory() async throws
             _ = try await waitForTerminal("REPLY=after-timeout-\(id)", client: client, session: id)
         }
         _ = try await client.request("release")
-        _ = try await client.request("project.graph", params: .object(["id": project["id"]]))
+        _ = try await client.request("project.repository.status", params: .object(["id": project["id"]]))
         _ = try await client.request("session.stop", params: .object(["id": .string(first)]))
         _ = try await client.request("session.input", params: .object(["id": .string(second), "data": .string(Data("second-survives-stop\n".utf8).base64EncodedString())]))
         _ = try await waitForTerminal("REPLY=second-survives-stop", client: client, session: second)

@@ -1317,8 +1317,3 @@ struct WorkspaceCanvasView: View {
         }
     }
 }
-
-/// Native symbols describe source grouping, never inferred architecture.
-extension GraphArea {
-    var mapSymbol: String { kind == .logical ? "square.stack.3d.up" : "folder" }
-}

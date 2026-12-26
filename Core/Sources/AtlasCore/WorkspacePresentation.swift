@@ -18,8 +18,6 @@ public struct WorkspacePresentationPreferences: Equatable, Sendable {
     public var navigatorTab = WorkspaceNavigatorTab.projects
     public var navigatorWidth = 256.0
     public var detailWidth = 440.0
-    public var relationshipCategories = Set(GraphRelationshipCategory.allCases)
-    public var selectedAreaOnly = false
     public init() {}
 
     public var isValid: Bool {
@@ -133,9 +131,12 @@ public struct WorkspacePresentationStorage: Sendable {
         let navigatorTab: WorkspaceNavigatorTab
         let navigatorWidth: Double
         let detailWidth: Double
-        let relationshipCategories: [String]
-        let selectedAreaOnly: Bool
+        /// The retired area graph's filters: unread, and written as "show everything"
+        /// because an older Noon refuses the file without them.
+        let relationshipCategories: [String]?
+        let selectedAreaOnly: Bool?
     }
+    private static let retiredCategories = ["imports", "other", "resources", "types"]
     public init(dataDirectory: URL) { fileURL = dataDirectory.appendingPathComponent("workspace-presentation-v1.json") }
     public func load() throws -> WorkspacePresentationPreferences {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return .init() }
@@ -147,14 +148,10 @@ public struct WorkspacePresentationStorage: Sendable {
         do { document = try JSONDecoder().decode(Document.self, from: bytes) }
         catch { throw WorkspacePresentationStorageError.invalidPreferences }
         guard document.schemaVersion == 1 else { throw WorkspacePresentationStorageError.invalidPreferences }
-        let categories = document.relationshipCategories.compactMap(GraphRelationshipCategory.init(rawValue:))
-        guard categories.count == document.relationshipCategories.count,
-              Set(categories).count == categories.count else { throw WorkspacePresentationStorageError.invalidPreferences }
         var preferences = WorkspacePresentationPreferences()
         preferences.navigatorVisible = document.navigatorVisible; preferences.detailsVisible = document.detailsVisible
         preferences.navigatorTab = document.navigatorTab; preferences.navigatorWidth = document.navigatorWidth
-        preferences.detailWidth = document.detailWidth; preferences.relationshipCategories = Set(categories)
-        preferences.selectedAreaOnly = document.selectedAreaOnly
+        preferences.detailWidth = document.detailWidth
         guard preferences.isValid else { throw WorkspacePresentationStorageError.invalidPreferences }
         return preferences
     }
@@ -166,8 +163,7 @@ public struct WorkspacePresentationStorage: Sendable {
                                 detailsVisible: preferences.detailsVisible,
                                 navigatorTab: preferences.navigatorTab == .search ? .explorer : preferences.navigatorTab,
                                 navigatorWidth: preferences.navigatorWidth, detailWidth: preferences.detailWidth,
-                                relationshipCategories: preferences.relationshipCategories.map(\.rawValue).sorted(),
-                                selectedAreaOnly: preferences.selectedAreaOnly)
+                                relationshipCategories: Self.retiredCategories, selectedAreaOnly: false)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let bytes = try encoder.encode(document)
         guard bytes.count <= Self.byteLimit else { throw WorkspacePresentationStorageError.invalidPreferences }

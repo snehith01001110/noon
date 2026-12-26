@@ -476,7 +476,6 @@ private struct SessionActivityButton: View {
 
 private struct RequestedScopeButton: View {
     @EnvironmentObject private var store: AtlasStore
-    @EnvironmentObject private var observedInspections: InspectionCoordinator
     let session: SessionRecord
     let scope: TaskScope
     @State private var showing = false
@@ -488,11 +487,10 @@ private struct RequestedScopeButton: View {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
                     Text("Requested areas").font(.headline)
                     Text("Chosen when the task started.").font(.caption).foregroundStyle(AtlasTheme.muted)
-                    // Marked only once the current area graph is loaded (read while this shows).
-                    let graph = store.inspections(forSession: session.id).graphs[session.projectID]?.snapshot
-                    let missing = graph == nil ? [] : scope.missingAreaIDs(in: graph)
+                    // Marked only once the project's map is loaded.
+                    let missing = store.architectureMap.projections[session.projectID].map { scope.missingAreaIDs(in: $0.publication) } ?? []
                     ForEach(scope.areas) { area in
-                        Label(area.name + (missing.contains(area.id) ? " · unavailable in current map" : ""), systemImage: "scope").font(.caption)
+                        Label(area.name + (missing.contains(area.id) ? " · not on the map now" : ""), systemImage: "scope").font(.caption)
                     }
                     if let prompt = session.effectivePrompt {
                         DisclosureGroup("Instructions") { ScrollView { Text(prompt).font(.caption).textSelection(.enabled) }.frame(maxHeight: 120) }
@@ -501,7 +499,6 @@ private struct RequestedScopeButton: View {
                     } else { Text("Typed in the terminal.").font(.caption).foregroundStyle(AtlasTheme.muted) }
                     Button("Done") { showing = false }.keyboardShortcut(.cancelAction)
                 }.padding(AtlasTheme.Space.xl).frame(width: 340)
-                .task { await store.inspections(forSession: session.id).holdGraph(projectID: session.projectID) }
             }
     }
 }

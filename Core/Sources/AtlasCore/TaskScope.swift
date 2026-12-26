@@ -37,25 +37,24 @@ public struct TaskScope: Codable, Equatable, Sendable {
         return instructions + "\n\nNoon requested areas (context only; file access is unrestricted):\n"
             + String(decoding: try encoder.encode(areas), as: UTF8.self)
     }
-    /// Exact IDs only. Captured names remain historical when grouping is renamed or removed.
-    public func missingAreaIDs(in graph: ProjectGraphSnapshot?) -> Set<String> {
-        guard let graph, graph.projectID == projectID else { return Set(areas.map(\.id)) }
-        return Set(areas.map(\.id)).subtracting(graph.areas.map(\.id))
+    /// The areas no system on the map carries (a source group keeps its area's key).
+    /// Captured names stay as they were when a folder is renamed or removed.
+    public func missingAreaIDs(in publication: ArchitecturePublication) -> Set<String> {
+        let shown = Set(publication.entities.compactMap(\.legacyAreaKey))
+        return Set(areas.map(\.id).filter { id in
+            ArchitectureOverlaySession.areaKey(id, projectID: projectID).map { !shown.contains($0) } ?? true
+        })
     }
 }
 
 public struct TaskCreationContext: Equatable, Sendable {
     public let projectID: String?
-    public let areaID: String?
     /// A map entity selected when the task began (SM12): preselected as a system.
     public let entityID: String?
-    public init(projectID: String?, areaID: String? = nil, entityID: String? = nil) {
-        self.projectID = projectID; self.areaID = areaID; self.entityID = entityID
+    public init(projectID: String?, entityID: String? = nil) {
+        self.projectID = projectID; self.entityID = entityID
     }
     public static func resolve(selection: WorkspaceSelection, canvasScope: CanvasScope) -> Self {
-        if case .area(let project, let area) = selection, area != "workspace-only" {
-            return Self(projectID: project, areaID: area)
-        }
         switch selection {
         // A file card (FC1) scopes a task to the folder it was shown in.
         case .entity(let project, let entity), .file(let project, let entity, _): return Self(projectID: project, entityID: entity)

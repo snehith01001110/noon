@@ -138,15 +138,20 @@ private func presentationDirectory() throws -> URL {
     var preferences = WorkspacePresentationPreferences()
     preferences.navigatorVisible = false; preferences.detailsVisible = false; preferences.navigatorTab = .agents
     preferences.navigatorWidth = 317; preferences.detailWidth = 912
-    preferences.relationshipCategories = [.resources, .types]; preferences.selectedAreaOnly = true
     try storage.save(preferences)
     #expect(try storage.load() == preferences)
     let attributes = try FileManager.default.attributesOfItem(atPath: storage.fileURL.path)
     #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
     let object = try JSONSerialization.jsonObject(with: Data(contentsOf: storage.fileURL)) as! [String: Any]
     #expect(Set(object.keys) == ["schemaVersion", "navigatorVisible", "detailsVisible", "navigatorTab", "navigatorWidth", "detailWidth", "relationshipCategories", "selectedAreaOnly"])
-    preferences.relationshipCategories = []
-    try storage.save(preferences); #expect(try storage.load().relationshipCategories.isEmpty)
+    // The retired graph's filters: written whole for an older Noon, which refuses a file
+    // without them or with a name it doesn't know; whatever the file holds, unread here.
+    #expect(object["relationshipCategories"] as? [String] == ["imports", "other", "resources", "types"] && object["selectedAreaOnly"] as? Bool == false)
+    for (categories, area) in [(["types"], true), ([], false), (nil, nil)] as [([String]?, Bool?)] {
+        var older = object; older["relationshipCategories"] = categories; older["selectedAreaOnly"] = area
+        try JSONSerialization.data(withJSONObject: older).write(to: storage.fileURL)
+        #expect(try storage.load() == preferences)
+    }
 }
 
 @Test func workspacePresentationRejectsUnsupportedInvalidAndDuplicateDataWithoutWriting() throws {
@@ -156,8 +161,7 @@ private func presentationDirectory() throws -> URL {
     let original = try JSONSerialization.jsonObject(with: Data(contentsOf: storage.fileURL)) as! [String: Any]
     let mutations: [(String, Any)] = [("schemaVersion", 2), ("navigatorTab", "unknown"),
                                     ("navigatorWidth", 199), ("navigatorWidth", 401), ("detailWidth", 339),
-                                    ("detailWidth", 1601), ("relationshipCategories", ["types", "types"]),
-                                    ("relationshipCategories", ["runtime"]), ("detailsVisible", NSNull())]
+                                    ("detailWidth", 1601), ("detailsVisible", NSNull())]
     for (key, value) in mutations {
         var object = original; object[key] = value
         let bytes = try JSONSerialization.data(withJSONObject: object)
@@ -177,7 +181,7 @@ private func presentationDirectory() throws -> URL {
 @Test func workspacePresentationMigrationUsesRecognizedValuesAndSensibleDefaults() {
     let imported = WorkspacePresentationPreferences.migrating(navigatorVisible: false, navigatorTab: "agents", detailWidth: 630)
     #expect(!imported.navigatorVisible && imported.navigatorTab == .agents && imported.detailWidth == 630)
-    #expect(imported.detailsVisible && imported.relationshipCategories == Set(GraphRelationshipCategory.allCases))
+    #expect(imported.detailsVisible)
     #expect(WorkspacePresentationPreferences.migrating(navigatorVisible: nil, navigatorTab: "missing", detailWidth: .nan) == .init())
 }
 

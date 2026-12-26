@@ -21,7 +21,7 @@ private func withArchitectureFixture(_ body: (RuntimeClient) async throws -> Voi
         if method == 'hello':
             send(request, {'protocol_version': 1, 'capabilities': ['architecture_map_v1'], 'max_sessions': 8})
             continue
-        if method.startswith('project.architecture.') or method == 'project.graph':
+        if method.startswith('project.architecture.') or method == 'session.changes':
             if not released:
                 held.append(request)
                 continue
@@ -66,7 +66,7 @@ private func withArchitectureFixture(_ body: (RuntimeClient) async throws -> Voi
         do { _ = try await client.readArchitecture(projectID: "d", timeout: 0.05); Issue.record("fifth read should be refused") }
         catch { #expect(error.localizedDescription.contains("Map requests are still pending")) }
         // Architecture reads do not consume the two repository-inspection slots.
-        do { _ = try await client.request("project.graph", params: .object(["id": .string("g1")]), timeout: 0.05) } catch {
+        do { _ = try await client.request("session.changes", params: .object(["id": .string("g1")]), timeout: 0.05) } catch {
             #expect(error.localizedDescription.contains("timed out"))
         }
         _ = try await client.request("release")
@@ -83,7 +83,7 @@ private func withArchitectureFixture(_ body: (RuntimeClient) async throws -> Voi
             do { _ = try await client.request("project.architecture.evidence", params: .object(["id": .string(identity)]), timeout: 0.05) }
             catch { #expect(error.localizedDescription.contains("timed out")) }
         }
-        do { _ = try await client.request("project.graph", params: .object(["id": .string("third")]), timeout: 0.05); Issue.record("third inspection should be refused") }
+        do { _ = try await client.request("session.changes", params: .object(["id": .string("third")]), timeout: 0.05); Issue.record("third inspection should be refused") }
         catch { #expect(error.localizedDescription.contains("Two repository reads")) }
         _ = try await client.request("release")
     }

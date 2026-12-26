@@ -53,9 +53,7 @@ public enum CanvasScope: Hashable, Sendable {
 
 public enum WorkspaceSelection: Hashable, Sendable {
     case none
-    case area(projectID: String, areaID: String)
     case session(String)
-    case dependency(projectID: String, edgeID: String)
     case declaredRelationship(String)
     /// A systems-map entity (SM08).
     case entity(projectID: String, entityID: String)
@@ -72,7 +70,7 @@ public enum WorkspaceSelection: Hashable, Sendable {
     /// The project a map selection belongs to.
     public var mapProjectID: String? {
         switch self {
-        case .area(let project, _), .dependency(let project, _), .entity(let project, _), .mapEdge(let project, _),
+        case .entity(let project, _), .mapEdge(let project, _),
              .file(let project, _, _): project
         case .none, .session, .declaredRelationship, .project: nil
         }
@@ -149,7 +147,7 @@ public struct WorkspaceState: Equatable, Sendable {
     /// or of the only project, when the runtime shows repositories. Nil: no pane.
     public func detailContent(projectIDs: Set<String>, repositoryAvailable: Bool) -> WorkspaceDetailContent? {
         switch selection {
-        case .session, .area, .dependency, .entity, .mapEdge, .project, .file: return .selection(selection)
+        case .session, .entity, .mapEdge, .project, .file: return .selection(selection)
         case .none, .declaredRelationship: break
         }
         guard repositoryAvailable else { return nil }
@@ -200,7 +198,7 @@ public struct WorkspaceState: Equatable, Sendable {
         switch selection {
         case .session(let id):
             if !sessionIDs.contains(id) { selection = .none }
-        case .area(let projectID, _), .dependency(let projectID, _), .entity(let projectID, _), .mapEdge(let projectID, _),
+        case .entity(let projectID, _), .mapEdge(let projectID, _),
              .file(let projectID, _, _):
             if !projectIDs.contains(projectID) { selection = .none }
         case .project(let id):

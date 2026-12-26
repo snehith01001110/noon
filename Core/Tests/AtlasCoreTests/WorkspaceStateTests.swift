@@ -47,12 +47,12 @@ private func session(_ id: String, project: String, state: SessionState = .runni
     #expect(WorkspaceQueries.dockSessions(in: sessions).map(\.id) == ["a", "b"])
 }
 
-@Test func sameNamedAreasAndTasksHaveDistinctProjectIdentities() throws {
-    let a = WorkspaceSelection.area(projectID: "a", areaID: "src")
-    let b = WorkspaceSelection.area(projectID: "b", areaID: "src")
+@Test func sameNamedSystemsAndTasksHaveDistinctProjectIdentities() throws {
+    let a = WorkspaceSelection.entity(projectID: "a", entityID: "src")
+    let b = WorkspaceSelection.entity(projectID: "b", entityID: "src")
     #expect(Set([a, b]).count == 2)
-    #expect(Set([WorkspaceSelection.dependency(projectID: "a", edgeID: "edge"),
-                 .dependency(projectID: "b", edgeID: "edge")]).count == 2)
+    #expect(Set([WorkspaceSelection.mapEdge(projectID: "a", edgeID: "edge"),
+                 .mapEdge(projectID: "b", edgeID: "edge")]).count == 2)
     let sessions = try [session("s-a", project: "a"), session("s-b", project: "b")]
     #expect(WorkspaceQueries.selectedSession(.session("s-b"), in: sessions)?.id == "s-b")
     #expect(WorkspaceQueries.selectedSession(.session("missing"), in: sessions) == nil)
@@ -69,9 +69,9 @@ private func session(_ id: String, project: String, state: SessionState = .runni
     #expect(state.selectedFileBySessionID == ["retained": "other-file"])
 }
 
-@Test func deletedProjectClearsItsCanvasAndGraphSelection() {
-    for selection in [WorkspaceSelection.area(projectID: "removed", areaID: "src"),
-                      .dependency(projectID: "removed", edgeID: "edge")] {
+@Test func deletedProjectClearsItsCanvasAndMapSelection() {
+    for selection in [WorkspaceSelection.entity(projectID: "removed", entityID: "src"),
+                      .mapEdge(projectID: "removed", edgeID: "edge")] {
         var state = WorkspaceState()
         state.selection = selection
         state.canvasScope = .project("removed")
@@ -198,8 +198,7 @@ private func session(_ id: String, project: String, state: SessionState = .runni
             "a scope naming a removed project falls back to the only project")
     // A selection with details wins; a declared relationship has none.
     for selection: WorkspaceSelection in [.session("s"), .project("p"), .entity(projectID: "p", entityID: "e"),
-                                          .mapEdge(projectID: "p", edgeID: "x"), .area(projectID: "p", areaID: "a"),
-                                          .dependency(projectID: "p", edgeID: "d")] {
+                                          .mapEdge(projectID: "p", edgeID: "x")] {
         state.selection = selection
         #expect(state.detailContent(projectIDs: ["p", "q"], repositoryAvailable: false) == .selection(selection))
     }

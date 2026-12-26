@@ -2,39 +2,6 @@ import AtlasCore
 import Foundation
 import SwiftUI
 
-struct GraphCacheState {
-    var snapshot: ProjectGraphSnapshot?
-    var error: String?
-    var cost = 0
-    var errorCost = 0
-}
-
-struct ProjectMembership {
-    let revision: String
-    var filesByArea: [String: [GraphFile]] = [:]
-    var completeAreas: Set<String> = []
-    var startedAreas: Set<String> = []
-    var nextCursors: [String: String] = [:]
-    var seenCursors: [String: Set<String>] = [:]
-    var errors: [String: String] = [:]
-    var limitError: String?
-    var cost = 0
-}
-
-struct SelectedGraphEvidence {
-    let projectID: String
-    let revision: String
-    let edgeID: String
-    var records: [GraphEvidence] = []
-    var total = 0
-    var nextCursor: String?
-    var seenCursors: Set<String> = []
-    var loaded = false
-    var error: String?
-    var cost = 0
-    var requiresOverviewRefresh = false
-}
-
 /// One project's architecture map state. A failed read keeps the last publication.
 struct ArchitectureProjectState: Sendable {
     var read: ArchitectureRead?
@@ -62,11 +29,6 @@ final class ArchitectureProgressModel: ObservableObject {
 /// control RPCs continue using the existing client directly.
 @MainActor
 final class InspectionCoordinator: ObservableObject {
-    @Published private(set) var graphs: [String: GraphCacheState] = [:]
-    @Published private(set) var memberships: [String: ProjectMembership] = [:]
-    @Published private(set) var attributions: [String: WorkspaceAttribution] = [:]
-    @Published private(set) var staleAttributionProjects: Set<String> = []
-    @Published private(set) var evidence: SelectedGraphEvidence?
     /// Per task: how many of its changed files another task of the same project also
     /// changed (a potential overlap, not a merge verdict). From change lists alone.
     @Published private(set) var overlappingFileCounts: [String: Int] = [:]
@@ -75,18 +37,12 @@ final class InspectionCoordinator: ObservableObject {
     @Published private(set) var overlapPartners: [String: [String: [String]]] = [:] {
         didSet { rebuildCoordinationNotes() }
     }
-    /// Legacy area graphs (`project.graph`), their file pages, attributions and activity
-    /// targets serve only New Task's fallback area picker and a task's requested-areas
-    /// popover. With demand set, they're read only for projects a view asks for (counted
-    /// per view); nil reads every project, as before.
-    private var graphDemand: [String: Int]?
     /// Whether a window shows Atlas. While none does (closed, minimized or covered),
     /// the background reads pause; the store's snapshot, activity, recovery and map
     /// status reads continue.
     var isPresented: () -> Bool = { true }
     var rowVisibility = TaskRowVisibility() // SP4a, decision 5: rows on screen; other tasks' Changes every 15 s.
     @Published private(set) var activity = ActivityTimeline()
-    @Published private(set) var activityTargets: [Int64: ActivityTarget] = [:]
     @Published private(set) var activityError: String?
     @Published private(set) var integrationAvailable = false
     @Published private(set) var architecture: [String: ArchitectureProjectState] = [:]
@@ -107,13 +63,6 @@ final class InspectionCoordinator: ObservableObject {
     private var activityRecoveryGeneration: UInt64 = 0
     private var recoveredActivityGeneration: UInt64 = 0
     private var activityRecoveryJobs: [InspectionKey: String] = [:]
-    private struct EvidenceRecovery {
-        let projectID: String
-        let edgeID: String
-        var overviewAdmitted = false
-    }
-    private var evidenceRecovery: EvidenceRecovery?
-    private static let expiredEvidenceMessage = "Graph generation expired or unavailable; refresh the overview before paging"
     var activityRecoveryToken: UInt64? {
         activityRecoveryGeneration > recoveredActivityGeneration ? activityRecoveryGeneration : nil
     }
@@ -257,32 +206,25 @@ final class InspectionCoordinator: ObservableObject {
     var sessions: [SessionRecord] = []
     private var eligibleSessionIDs: Set<String> = []
     private var finalRefreshIDs: Set<String> = []
-    private var attributionRevision: [String: String] = [:]
     var selectedSessionID: String?, selectedTaskID: String? // the shown Changes' record (a copy's, XP9), its task
     private var selectedDiff: ReviewFileKey?
     /// Per session, the "HEAD:target" commits the last automatic merge check was sent for, and when.
     private var mergeCheckedPairs: [String: (pair: String, at: Date)] = [:]
     static let mergeCheckRetry: TimeInterval = 10
     private var focusedProjectID: String?
-    private var expandedAreas: [String: Set<String>] = [:]
     private var finishedAt: [InspectionKey: Date] = [:]
     private var recency: [InspectionKey: UInt64] = [:]
     private var serial: UInt64 = 0
     private var projectCursor = 0
     private var syncingSelection = false
     private var ticker: Task<Void, Never>?
-    private(set) var graphByteLimit: Int
     private(set) var reviewByteLimit: Int
-    private(set) var membershipByteLimit: Int
-    private let projectMembershipByteLimit: Int
-    private let maximumCachedProjects = 32
     private let maximumCachedSessions = 16
 
     init(workspace: WorkspaceModel, reviews: SessionReviewModel, loader: (any InspectionLoading)? = nil,
-         graphByteLimit: Int = 16 * 1024 * 1024, reviewByteLimit: Int = 16 * 1024 * 1024,
-         membershipByteLimit: Int = 24 * 1024 * 1024, projectMembershipByteLimit: Int = 8 * 1024 * 1024,
+         reviewByteLimit: Int = 16 * 1024 * 1024,
          activityLoader: (any ActivityLoading)? = nil, integrationAvailable: Bool = false, architectureAvailable: Bool = false,
-         legacyGraphsOnDemand: Bool = false, files: FilesModel? = nil, filesAvailable: Bool = false,
+         files: FilesModel? = nil, filesAvailable: Bool = false,
          repository: RepositoryModel? = nil, repositoryByteLimit: Int = 8 * 1024 * 1024,
          documentByteLimit: Int = 16 * 1024 * 1024, entityFilesAvailable: Bool = false, goToFileAvailable: Bool = false,
          readHighlightsAvailable: Bool = false, bufferHighlightsAvailable: Bool = false) {
@@ -293,11 +235,9 @@ final class InspectionCoordinator: ObservableObject {
         self.documentByteLimit = documentByteLimit
         self.files = files ?? FilesModel(); self.filesAvailable = filesAvailable
         self.repository = repository ?? RepositoryModel(); self.repositoryByteLimit = repositoryByteLimit
-        graphDemand = legacyGraphsOnDemand ? [:] : nil
         self.integrationAvailable = integrationAvailable
         self.architectureAvailable = architectureAvailable
-        self.graphByteLimit = graphByteLimit; self.reviewByteLimit = reviewByteLimit
-        self.membershipByteLimit = membershipByteLimit; self.projectMembershipByteLimit = projectMembershipByteLimit
+        self.reviewByteLimit = reviewByteLimit
         self.activityLoader = activityLoader
         queue = InspectionQueue(loader: loader)
         queue.onResult = { [weak self] key, result in self?.receive(key, result: result) }
@@ -308,26 +248,6 @@ final class InspectionCoordinator: ObservableObject {
         goToFile.recents = { [weak workspace] in workspace?.workbench.state.recentFiles ?? [] }
         workspace.workbench.onHighlightWanted = { [weak self] in self?.scheduleBufferHighlight() }
     }
-
-    /// A view that shows legacy areas asks for its project's graph while it is visible.
-    func demandGraph(projectID: String) {
-        guard graphDemand != nil else { return }
-        graphDemand?[projectID, default: 0] += 1
-        if graphDemand?[projectID] == 1, projectIDs.contains(projectID) {
-            queue.enqueue(.graph(projectID), projectID: projectID, priority: .selected)
-        }
-    }
-    func releaseGraph(projectID: String) {
-        guard let count = graphDemand?[projectID] else { return }
-        graphDemand?[projectID] = count > 1 ? count - 1 : nil
-    }
-    /// Holds the demand until the calling task is cancelled (a view's `.task` ends).
-    func holdGraph(projectID: String) async {
-        demandGraph(projectID: projectID)
-        while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
-        releaseGraph(projectID: projectID)
-    }
-    private func wantsGraph(_ projectID: String) -> Bool { graphDemand.map { $0[projectID] != nil } ?? true }
 
     func start(client: RuntimeClient) {
         // A reconnect replaces the previous connection's loop.
@@ -378,7 +298,7 @@ final class InspectionCoordinator: ObservableObject {
     }
     func suspend() {
         activityStopped = true; activityLoader = nil
-        activityRecoveryJobs.removeAll(); evidenceRecovery = nil
+        activityRecoveryJobs.removeAll()
         ticker?.cancel(); ticker = nil; queue.pause(); client = nil
     }
     func shutdown() { suspend(); queue.shutdown() }
@@ -447,14 +367,12 @@ final class InspectionCoordinator: ObservableObject {
             try MainThreadActivity.run("activity") {
                 var next = activity
                 if try next.apply(page, requestedCursor: cursor) { activityRecoveryGeneration += 1 }
-                let changed = next != activity
-                if changed { activity = next }
+                if next != activity { activity = next }
                 if activityError != nil { activityError = nil }
                 adoptArchitectureStatuses(page.architecture)
                 onCodeGraph?(page.codegraph)
                 if let counts = page.coordination, counts != coordinationCounts { coordinationCounts = counts }
                 for (id, status) in page.codegraph ?? [:] where status.finished { coordinationBases[id] = status.generation }
-                if changed { rebuildActivityTargets() }
             }
         } catch {
             guard !activityStopped, !Task.isCancelled else { return }
@@ -544,27 +462,13 @@ final class InspectionCoordinator: ObservableObject {
             case .computer: false
             }
         }
-        if graphs.keys.contains(where: { !projectIDs.contains($0) }) {
-            graphs = graphs.filter { projectIDs.contains($0.key) }
-        }
-        if memberships.keys.contains(where: { !projectIDs.contains($0) }) {
-            memberships = memberships.filter { projectIDs.contains($0.key) }
-        }
-        if attributions.keys.contains(where: { !projectIDs.contains($0) }) {
-            attributions = attributions.filter { projectIDs.contains($0.key) }
-        }
-        attributionRevision = attributionRevision.filter { projectIDs.contains($0.key) }
-        if !staleAttributionProjects.isSubset(of: projectIDs) {
-            staleAttributionProjects.formIntersection(projectIDs)
-        }
-        expandedAreas = expandedAreas.filter { projectIDs.contains($0.key) }
         if architecture.keys.contains(where: { !projectIDs.contains($0) }) {
             architecture = architecture.filter { projectIDs.contains($0.key) }
         }
         architectureSnapshots.retain(projectIDs: projectIDs)
         queue.retainProjects(projectIDs)
         syncSelection()
-        rebuildAttributions()
+        rebuildOverlaps()
         // A stopped session may have changed the repository: re-analyze its project.
         for projectID in Set(stopped.map(\.projectID)) { refreshArchitecture(projectID: projectID, automatic: true) }
     }
@@ -630,11 +534,8 @@ final class InspectionCoordinator: ObservableObject {
         }
         queue.invalidate {
             switch $0 {
-            case .graph(let id): !knownProjects.contains(id)
             case .changes(let id): !eligibleSessionIDs.contains(id)
             case .diff(let id, _), .integration(let id): !knownSessions.contains(id)
-            case .evidence(let page): !evidenceMatches(page)
-            case .files(let page): !knownProjects.contains(page.projectID) || graphs[page.projectID]?.snapshot?.revision != page.revision
             case .architecture(let id): !knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: !filesKeyWanted($0)
             case .repository(let id): !knownProjects.contains(id)
@@ -646,11 +547,9 @@ final class InspectionCoordinator: ObservableObject {
         }
         finishedAt = finishedAt.filter {
             switch $0.key {
-            case .graph(let id): knownProjects.contains(id)
             case .changes(let id): eligibleSessionIDs.contains(id) || reviews.snapshots[id] != nil
             case .diff(let id, let fileID): selectedDiff == ReviewFileKey(sessionID: id, fileID: fileID)
-            case .evidence, .integration: false
-            case .files(let page): graphs[page.projectID]?.snapshot?.revision == page.revision
+            case .integration: false
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: filesKeyWanted($0.key)
             case .repository(let id): knownProjects.contains(id)
@@ -660,29 +559,17 @@ final class InspectionCoordinator: ObservableObject {
         }
         recency = recency.filter {
             switch $0.key {
-            case .graph(let id): knownProjects.contains(id)
             case .changes(let id): eligibleSessionIDs.contains(id) || reviews.snapshots[id] != nil
             case .diff, .integration, .patch: false
-            case .files, .evidence: false
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: false
             case .repository, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint: false
             }
         }
-        syncEvidence()
         trimCaches()
         tick()
     }
 
-    func refreshGraph(projectID: String) {
-        // On demand, Refresh Map doesn't read a graph nothing shows.
-        guard projectIDs.contains(projectID), wantsGraph(projectID) else { return }
-        if let evidence, evidence.projectID == projectID, evidence.requiresOverviewRefresh {
-            beginEvidenceRecovery()
-            return
-        }
-        queue.enqueue(.graph(projectID), projectID: projectID, priority: .selected, force: true)
-    }
     func refreshReview(sessionID: String) {
         guard let session = sessions.first(where: { $0.id == sessionID }), session.state != .preparing else { return }
         queue.enqueue(.changes(sessionID), projectID: session.projectID, priority: .selected, force: true)
@@ -765,23 +652,6 @@ final class InspectionCoordinator: ObservableObject {
         else { reviews.failIntegration(sessionID: sessionID, error: RuntimeFailure("Noon is busy. Try again in a moment.")) }
     }
     func isCheckingIntegration(sessionID: String) -> Bool { queue.contains(.integration(sessionID)) }
-    func setExpandedAreas(_ areas: Set<String>, projectID: String) {
-        expandedAreas[projectID] = areas
-        tick()
-    }
-
-    func restoreAreaMembershipAfterEditing(projectID: String) {
-        let areas: Set<String>
-        if workspace.detailsVisible,
-           case .area(let selectedProject, let areaID) = workspace.state.selection,
-           selectedProject == projectID {
-            areas = [areaID]
-        } else {
-            areas = []
-        }
-        setExpandedAreas(areas, projectID: projectID)
-    }
-
     /// CO4: each project's coordination when its revision or base moves, while it
     /// has two tasks or more, at most every `coordinationInterval`, and one read a
     /// project at a time (so replies come in order). Only a runtime with
@@ -821,9 +691,6 @@ final class InspectionCoordinator: ObservableObject {
     func tick(now: Date = Date()) {
         scheduleLookups(now: now)
         pumpActivityRecovery()
-        pumpEvidenceRecovery()
-        // A selected page rejected while its same-key RPC held a slot is admitted once it closes.
-        syncEvidence()
         if let id = selectedSessionID, eligibleSessionIDs.contains(id), let session = sessions.first(where: { $0.id == id }) {
             schedule(.changes(id), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         }
@@ -868,7 +735,6 @@ final class InspectionCoordinator: ObservableObject {
         }
         if presented, workspace.explorerVisible { scheduleExplorer(now: now) }
         if let id = focusedProjectID, projectIDs.contains(id) {
-            if graphDemand == nil { schedule(.graph(id), projectID: id, priority: .selected, interval: 5, now: now) }
             if architectureAvailable, polledArchitecture(id) {
                 // Poll quickly while a run is queued or active, slowly otherwise.
                 let state = architecture[id]?.read?.job.state
@@ -880,13 +746,6 @@ final class InspectionCoordinator: ObservableObject {
         for offset in 0..<projectIDs.count {
             let index = (projectCursor + offset) % projectIDs.count
             let id = projectIDs[index]
-            if graphDemand == nil {
-                schedule(.graph(id), projectID: id, priority: .background, interval: 5, now: now)
-            } else if wantsGraph(id) {
-                // On demand: refreshed slowly, and backed off after a failure (a large
-                // repository's graph can fail on every read).
-                schedule(.graph(id), projectID: id, priority: .selected, interval: graphs[id]?.error == nil ? 30 : 300, now: now)
-            }
             if architectureAvailable, polledArchitecture(id) {
                 // Every project's map is shown on the all-projects canvas; a read only
                 // fetches a publication when it changed.
@@ -898,9 +757,6 @@ final class InspectionCoordinator: ObservableObject {
                 schedule(.changes(session.id), projectID: id, priority: .background,
                          interval: rowVisibility.changesInterval(sessionID: session.id, selectedID: selectedSessionID), now: now)
             }
-            // File pages, attributions and activity targets feed only the legacy graph
-            // inspector, so on demand only the graph itself is read.
-            if graphDemand == nil { scheduleMembership(projectID: id, now: now) }
             if queue.pendingCount >= queue.maximumPending { projectCursor = (index + 1) % projectIDs.count; return }
         }
         projectCursor = (projectCursor + 1) % projectIDs.count
@@ -1097,10 +953,9 @@ final class InspectionCoordinator: ObservableObject {
     func schedule(_ key: InspectionKey, projectID: String, priority: InspectionQueue.Priority, interval: TimeInterval, now: Date) {
         let missingSelected: Bool
         switch key {
-        case .graph(let id): missingSelected = priority == .selected && graphs[id]?.snapshot == nil && graphs[id]?.error == nil
         case .changes(let id): missingSelected = priority == .selected && reviews.snapshot(sessionID: id).changes == nil && reviews.snapshot(sessionID: id).changesError == nil
         case .diff(let id, _): missingSelected = reviews.snapshot(sessionID: id).diff == nil && reviews.snapshot(sessionID: id).diffError == nil
-        case .files, .evidence, .integration, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint, .patch: missingSelected = false
+        case .integration, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint, .patch: missingSelected = false
         case .highlightedFile(let root, let fileID):
             // A changed file's spans are due at once; a first read as `.file`'s (a failed one waits).
             let document = FilesKey(root: root, id: fileID)
@@ -1124,38 +979,6 @@ final class InspectionCoordinator: ObservableObject {
         queue.enqueue(key, projectID: projectID, priority: priority)
     }
 
-    private func scheduleMembership(projectID: String, now: Date) {
-        guard let graph = graphs[projectID]?.snapshot else { return }
-        let membership = memberships[projectID] ?? ProjectMembership(revision: graph.revision)
-        guard membership.limitError == nil else { return }
-        var wanted = expandedAreas[projectID] ?? []
-        let changes = sessions.filter { $0.projectID == projectID && eligibleSessionIDs.contains($0.id) }
-            .compactMap { reviews.snapshot(sessionID: $0.id).changes }
-        for value in changes {
-            for file in value.files {
-                if let hint = WorkspaceFileIdentity.directoryHint(projectID: projectID, reviewFileID: file.id) { wanted.insert(hint) }
-            }
-        }
-        if !changes.allSatisfy({ $0.files.isEmpty }) {
-            wanted.formUnion(graph.areas.map(\.id))
-        }
-        if activity.observations.contains(where: { event in
-            // Files touched, not Noon's notes or questions about them (AC5 review).
-            event.projectID == projectID && event.fileID != nil && !["advice", "asked"].contains(event.kind)
-                && sessions.contains(where: { event.belongs(to: $0) })
-        }) {
-            wanted.formUnion(graph.areas.map(\.id))
-        }
-        for area in graph.areas where wanted.contains(area.id) && !membership.completeAreas.contains(area.id) {
-            let key = InspectionKey.files(GraphPageKey(projectID: projectID, revision: graph.revision, areaID: area.id,
-                                                       cursor: membership.nextCursors[area.id]))
-            if membership.errors[area.id] != nil, now.timeIntervalSince(finishedAt[key] ?? .distantPast) < 5 { continue }
-            let priority: InspectionQueue.Priority = expandedAreas[projectID]?.contains(area.id) == true ? .selected : .background
-            queue.enqueue(key, projectID: projectID, priority: priority)
-            if queue.pendingCount >= queue.maximumPending { return }
-        }
-    }
-
     private func receive(_ key: InspectionKey, result: Result<InspectionReply, any Error>) {
         MainThreadActivity.run("inspection result") { receiveNow(key, result: result) }
     }
@@ -1163,7 +986,7 @@ final class InspectionCoordinator: ObservableObject {
         finishedAt[key] = Date(); serial += 1
         switch key {
         case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial
-        case .files, .evidence, .fileList, .file, .repository, .entityFiles, .fileFind, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint, .patch: break
+        case .fileList, .file, .repository, .entityFiles, .fileFind, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint, .patch: break
         case .highlightedFile(let root, let fileID):
             // It serves as the document's poll too.
             finishedAt[.file(root: root, fileID: fileID)] = finishedAt[key]
@@ -1174,32 +997,6 @@ final class InspectionCoordinator: ObservableObject {
             let reply = try result.get()
             let json = reply.json, cost = reply.cost
             switch key {
-            case .graph(let id):
-                let graph = try reply.graph?.get() ?? json.decode(ProjectGraphSnapshot.self)
-                guard graph.projectID == id else { throw RuntimeFailure("Couldn’t load this project’s map. Try again.") }
-                guard cost <= graphByteLimit - min(6144, graphByteLimit / 8) else { throw RuntimeFailure("This project’s map is too large to show.") }
-                let oldRevision = graphs[id]?.snapshot?.revision
-                let staleError = graph.indexState?.state == "stale" ? (graph.indexState?.error ?? "Couldn’t update the map. Showing the last one.") : nil
-                graphs[id] = GraphCacheState(snapshot: graph, error: staleError, cost: cost, errorCost: staleError.map { $0.utf8.count * 3 } ?? 0)
-                if oldRevision != graph.revision {
-                    memberships[id] = ProjectMembership(revision: graph.revision)
-                    queue.invalidate { if case .files(let page) = $0 { return page.projectID == id && page.revision != graph.revision }; return false }
-                    workspace.updateGraph(graph)
-                }
-                if let recovery = evidenceRecovery, recovery.projectID == id, recovery.overviewAdmitted,
-                   recoveryMatchesSelection(recovery) {
-                    evidenceRecovery = nil
-                    if let staleError {
-                        var value = SelectedGraphEvidence(projectID: id, revision: graph.revision, edgeID: recovery.edgeID)
-                        value.error = staleError; value.requiresOverviewRefresh = true
-                        evidence = value
-                    } else {
-                        // A recreated immutable generation can have the same content
-                        // revision. Restart its pages and cursors in either case.
-                        evidence = SelectedGraphEvidence(projectID: id, revision: graph.revision, edgeID: recovery.edgeID)
-                        queue.invalidate { if case .evidence = $0 { return true }; return false }
-                    }
-                }
             case .changes(let id):
                 finalRefreshIDs.remove(id)
                 let value = try reply.changes?.get() ?? json.decode(WorkspaceChanges.self)
@@ -1221,10 +1018,6 @@ final class InspectionCoordinator: ObservableObject {
                 let other = reviews.snapshot(sessionID: id).changesCost + reviews.snapshot(sessionID: id).diffCost
                 guard cost + other <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("The merge check is too large to show here.") }
                 try reviews.publishIntegration(value, sessionID: id, cost: cost)
-            case .evidence(let key):
-                try publishEvidence(reply.evidence?.get() ?? json.decode(GraphEvidencePage.self), key: key, cost: cost)
-            case .files(let key):
-                try publishPage(reply.graphFiles?.get() ?? json.decode(GraphFilesPage.self), key: key, cost: cost)
             case .fileList(let root, let dir, let ignored):
                 guard filesKeyWanted(key) else { break }
                 let value = try reply.fileList?.get() ?? json.decode(FileListing.self)
@@ -1339,178 +1132,19 @@ final class InspectionCoordinator: ObservableObject {
             if case .changes(let id) = key { finalRefreshIDs.remove(id) }
             publishError(key, error: error)
         }
-        syncEvidence()
         trimCaches()
-        rebuildAttributions()
-        pumpEvidenceRecovery()
+        rebuildOverlaps()
         // A page or search waiting on its kind's reply, or on room in the queue (WB3).
         scheduleLookups()
-    }
-
-    private func evidenceMatches(_ key: GraphEvidenceKey) -> Bool {
-        if case .dependency(let project, let edge) = workspace.state.selection {
-            return project == key.projectID && edge == key.edgeID && graphs[project]?.snapshot?.revision == key.revision
-        }
-        return false
-    }
-    private func syncEvidence() {
-        if let recovery = evidenceRecovery, !recoveryMatchesSelection(recovery) { evidenceRecovery = nil }
-        guard case .dependency(let project, let edge) = workspace.state.selection,
-              projectIDs.contains(project),
-              graphs[project]?.snapshot.map({ $0.edges.contains(where: { $0.id == edge }) }) ?? true else {
-            evidenceRecovery = nil
-            if evidence != nil { evidence = nil }
-            queue.invalidate { if case .evidence = $0 { return true }; return false }
-            return
-        }
-        // No page may race the explicitly requested restoring overview.
-        guard evidenceRecovery == nil else { return }
-        // A background overview does not fulfill the user's failed recovery
-        // request. Retain its visible error until Retry/Refresh explicitly
-        // restores this relationship, including across a revision change or
-        // eviction of its cached overview. Missing cache data is not removal.
-        if let value = evidence, value.projectID == project, value.edgeID == edge,
-           value.requiresOverviewRefresh { return }
-        guard let graph = graphs[project]?.snapshot else {
-            if evidence != nil { evidence = nil }
-            queue.invalidate { if case .evidence = $0 { return true }; return false }
-            return
-        }
-        if evidence?.projectID != project || evidence?.edgeID != edge || evidence?.revision != graph.revision {
-            evidence = SelectedGraphEvidence(projectID: project, revision: graph.revision, edgeID: edge)
-            queue.invalidate { if case .evidence(let key) = $0 { return !evidenceMatches(key) }; return false }
-        }
-        if evidence?.loaded == false && evidence?.error == nil { loadMoreEvidence() }
-    }
-    func loadMoreEvidence() {
-        guard evidenceRecovery == nil, let value = evidence, !value.loaded || value.nextCursor != nil, value.error == nil else { return }
-        let key = GraphEvidenceKey(projectID: value.projectID, revision: value.revision, edgeID: value.edgeID, cursor: value.nextCursor)
-        queue.enqueue(.evidence(key), projectID: value.projectID, priority: .selected)
-    }
-    func retryEvidence() {
-        if evidence?.requiresOverviewRefresh == true { beginEvidenceRecovery() }
-        else { evidence?.error = nil; loadMoreEvidence() }
-    }
-    private func recoveryMatchesSelection(_ recovery: EvidenceRecovery) -> Bool {
-        projectIDs.contains(recovery.projectID) &&
-            workspace.state.selection == .dependency(projectID: recovery.projectID, edgeID: recovery.edgeID)
-    }
-    private func beginEvidenceRecovery() {
-        guard evidenceRecovery == nil, let evidence else { return }
-        let recovery = EvidenceRecovery(projectID: evidence.projectID, edgeID: evidence.edgeID)
-        guard recoveryMatchesSelection(recovery) else { return }
-        evidenceRecovery = recovery
-        queue.invalidate { if case .evidence = $0 { return true }; return false }
-        pumpEvidenceRecovery()
-    }
-    private func pumpEvidenceRecovery() {
-        guard var recovery = evidenceRecovery else { return }
-        guard recoveryMatchesSelection(recovery) else { evidenceRecovery = nil; return }
-        guard !recovery.overviewAdmitted else { return }
-        let key = InspectionKey.graph(recovery.projectID)
-        // Forced admission supersedes an older running generation; coalescing
-        // upgrades a pending overview to a real refresh. Rejected admissions
-        // remain here until existing result/timer progress frees queue capacity.
-        if queue.enqueue(key, projectID: recovery.projectID, priority: .selected, force: true) || queue.isPending(key) {
-            recovery.overviewAdmitted = true
-            evidenceRecovery = recovery
-        }
-    }
-    private func publishEvidence(_ page: GraphEvidencePage, key: GraphEvidenceKey, cost: Int) throws {
-        guard evidenceMatches(key), var value = evidence, page.projectID == key.projectID,
-              page.revision == key.revision, page.edgeID == key.edgeID, key.cursor == value.nextCursor else {
-            throw RuntimeFailure("This connection changed while loading. Try again.")
-        }
-        guard page.evidence.count <= 200, page.totalCount >= page.evidence.count,
-              value.records.count + page.evidence.count <= page.totalCount,
-              !value.loaded || page.totalCount == value.total,
-              Set(page.evidence.map(\.id)).count == page.evidence.count,
-              Set(value.records.map(\.id)).isDisjoint(with: Set(page.evidence.map(\.id))),
-              page.evidence.allSatisfy({ $0.sourceFileID.hasPrefix("file:\(key.projectID):") && $0.targetFileID.hasPrefix("file:\(key.projectID):") }) else {
-            throw RuntimeFailure("Couldn’t read this connection. Try again.")
-        }
-        guard value.records.count + page.evidence.count <= 2000, value.cost + cost <= 2 * 1024 * 1024 - 6144 else {
-            throw RuntimeFailure("Too many places to list. Choose a narrower connection.")
-        }
-        if let next = page.nextCursor {
-            guard !page.evidence.isEmpty, next != key.cursor, !value.seenCursors.contains(next) else {
-                throw RuntimeFailure("Couldn’t read all of this connection. Try again.")
-            }
-            value.seenCursors.insert(next)
-        } else if value.records.count + page.evidence.count != page.totalCount {
-            throw RuntimeFailure("Couldn’t read all of this connection. Try again.")
-        }
-        value.records.append(contentsOf: page.evidence); value.total = page.totalCount
-        value.nextCursor = page.nextCursor; value.loaded = true; value.error = nil; value.cost += cost
-        evidence = value
-    }
-
-    private func publishPage(_ page: GraphFilesPage, key: GraphPageKey, cost: Int) throws {
-        guard page.projectID == key.projectID, page.revision == key.revision, page.areaID == key.areaID,
-              graphs[key.projectID]?.snapshot?.revision == key.revision else { throw RuntimeFailure("These files changed while loading. Try again.") }
-        var membership = memberships[key.projectID] ?? ProjectMembership(revision: key.revision)
-        let previousErrorCost = (membership.errors[key.areaID]?.utf8.count ?? 0) * 3
-        guard page.files.count <= 200, page.totalCount <= 50_000, page.totalCount >= page.files.count,
-              membership.cost - previousErrorCost + cost <= projectMembershipByteLimit else {
-            membership.limitError = "Too many files to place. Some edits show under the workspace."
-            memberships[key.projectID] = membership
-            return
-        }
-        if let cursor = page.nextCursor, membership.seenCursors[key.areaID, default: []].contains(cursor) {
-            throw RuntimeFailure("Couldn’t read all of these files. Try again.")
-        }
-        let existing = membership.filesByArea[key.areaID] ?? []
-        guard Set(existing.map(\.id)).isDisjoint(with: Set(page.files.map(\.id))),
-              Set(page.files.map(\.id)).count == page.files.count,
-              page.files.allSatisfy({ $0.id.hasPrefix("file:\(key.projectID):") }),
-              existing.count + page.files.count <= page.totalCount else { throw RuntimeFailure("Couldn’t read these files. Try again.") }
-        membership.filesByArea[key.areaID, default: []].append(contentsOf: page.files)
-        membership.cost = membership.cost - previousErrorCost + cost
-        membership.startedAreas.insert(key.areaID); membership.errors[key.areaID] = nil
-        if let cursor = page.nextCursor {
-            guard !page.files.isEmpty else { throw RuntimeFailure("Couldn’t read all of these files. Try again.") }
-            membership.nextCursors[key.areaID] = cursor
-            membership.seenCursors[key.areaID, default: []].insert(cursor)
-        } else {
-            guard existing.count + page.files.count == page.totalCount else { throw RuntimeFailure("Couldn’t read all of these files. Try again.") }
-            membership.nextCursors[key.areaID] = nil; membership.completeAreas.insert(key.areaID)
-        }
-        memberships[key.projectID] = membership
-        if page.nextCursor != nil { finishedAt[.files(key)] = nil }
     }
 
     private func publishError(_ key: InspectionKey, error: any Error) {
         let message = String(error.localizedDescription.prefix(2048))
         switch key {
-        case .graph(let id):
-            var record = graphs[id] ?? GraphCacheState()
-            record.cost -= record.errorCost
-            record.error = message; record.errorCost = message.utf8.count * 3
-            record.cost += record.errorCost; graphs[id] = record
-            if let recovery = evidenceRecovery, recovery.projectID == id, recovery.overviewAdmitted,
-               recoveryMatchesSelection(recovery) {
-                evidenceRecovery = nil
-                evidence?.error = message
-            }
         case .changes(let id): reviews.failChanges(sessionID: id, error: RuntimeFailure(message))
         case .diff(let id, let fileID): reviews.failDiff(sessionID: id, fileID: fileID, error: RuntimeFailure(message))
         case .patch(let id, let fileID): reviews.patches.fail(ReviewFileKey(sessionID: id, fileID: fileID), message: message)
         case .integration(let id): reviews.failIntegration(sessionID: id, error: RuntimeFailure(message))
-        case .evidence(let page):
-            if evidenceMatches(page) {
-                evidence?.error = message
-                evidence?.requiresOverviewRefresh = (error as? RuntimeFailure)?.message == Self.expiredEvidenceMessage
-            }
-        case .files(let page):
-            var membership = memberships[page.projectID] ?? ProjectMembership(revision: page.revision)
-            let previousErrorCost = (membership.errors[page.areaID]?.utf8.count ?? 0) * 3
-            let cost = membership.cost - previousErrorCost + message.utf8.count * 3
-            if cost <= projectMembershipByteLimit {
-                membership.errors[page.areaID] = message; membership.cost = cost
-            } else {
-                membership.limitError = "Too many files to place. Some edits show under the workspace."
-            }
-            memberships[page.projectID] = membership
         case .architecture(let id):
             architecture[id, default: ArchitectureProjectState()].error = message
         case .fileList(let root, let dir, _):
@@ -1576,14 +1210,6 @@ final class InspectionCoordinator: ObservableObject {
         return 2
     }
     private func trimCaches() {
-        let graphOrder = graphs.keys.sorted {
-            if ($0 == focusedProjectID) != ($1 == focusedProjectID) { return $0 != focusedProjectID }
-            return (recency[.graph($0)] ?? 0) < (recency[.graph($1)] ?? 0)
-        }
-        for id in graphOrder where graphs.count > maximumCachedProjects || graphs.values.reduce(0, { $0 + $1.cost }) > graphByteLimit {
-            graphs[id] = nil; memberships[id] = nil; attributions[id] = nil
-            attributionRevision[id] = nil; staleAttributionProjects.remove(id)
-        }
         let reviewOrder = reviews.snapshots.keys.sorted { left, right in
             let a = sessions.first { $0.id == left }.map(preference) ?? 3
             let b = sessions.first { $0.id == right }.map(preference) ?? 3
@@ -1620,110 +1246,49 @@ final class InspectionCoordinator: ObservableObject {
                 + files.snapshots.values.reduce(0, { $0 + $1.estimatedCost }) > reviewByteLimit {
             reviews.evictSnapshot(sessionID: id)
         }
-        for id in memberships.keys.sorted(by: {
-            if ($0 == focusedProjectID) != ($1 == focusedProjectID) { return $0 != focusedProjectID }
-            let left = recency[.graph($0)] ?? 0, right = recency[.graph($1)] ?? 0
-            return left == right ? $0 < $1 : left < right
-        })
-            where memberships.values.reduce(0, { $0 + $1.cost }) > membershipByteLimit {
-            memberships[id] = nil
-        }
     }
 
-    /// What `rebuildAttributions` reads when graphs load on demand (the app): each
-    /// project's sessions' Changes (a stored result's `observedAt` changes only with
-    /// it) and graph state. It runs after nearly every inspection result and each
-    /// refresh, and comparing 20 agents' 1,000 changed files costs about 30 ms, so an
-    /// unchanged input skips it (PF7).
-    private struct AttributionInputs: Equatable {
+    /// What `rebuildOverlaps` reads: each project's sessions' Changes (a stored result's
+    /// `observedAt` changes only with it). It runs after nearly every inspection result
+    /// and each refresh, and comparing 20 agents' 1,000 changed files costs about 30 ms,
+    /// so an unchanged input skips it (PF7).
+    private struct OverlapInputs: Equatable {
         let projects: Set<String>
         let changes: [String: String]
-        let graphs: [String: String]
     }
-    private var lastAttributionInputs: AttributionInputs?
+    private var lastOverlapInputs: OverlapInputs?
 
-    private func rebuildAttributions() {
-        if graphDemand != nil {
-            var changes: [String: String] = [:]
-            for session in sessions where projectIDs.contains(session.projectID) {
-                if let value = reviews.snapshot(sessionID: session.id).changes {
-                    changes[session.id] = "\(session.projectID) \(value.observedAt)"
-                }
+    private func rebuildOverlaps() {
+        var observed: [String: String] = [:]
+        for session in sessions where projectIDs.contains(session.projectID) {
+            if let value = reviews.snapshot(sessionID: session.id).changes {
+                observed[session.id] = "\(session.projectID) \(value.observedAt)"
             }
-            let graphState = Dictionary(projectIDs.map { id in
-                (id, "\(graphs[id]?.error != nil) \(graphs[id]?.snapshot?.revision ?? "")")
-            }, uniquingKeysWith: { first, _ in first })
-            let inputs = AttributionInputs(projects: Set(projectIDs), changes: changes, graphs: graphState)
-            if inputs == lastAttributionInputs { return }
-            lastAttributionInputs = inputs
-        } else {
-            lastAttributionInputs = nil
         }
-        var next: [String: WorkspaceAttribution] = [:]
-        var stale: Set<String> = []
+        let inputs = OverlapInputs(projects: Set(projectIDs), changes: observed)
+        if inputs == lastOverlapInputs { return }
+        lastOverlapInputs = inputs
         var overlaps: [String: Int] = [:]
         var partners: [String: [String: [String]]] = [:]
         for id in projectIDs {
-            if graphs[id]?.error != nil { stale.insert(id) }
             var changes: [String: WorkspaceChanges] = [:]
             for session in sessions where session.projectID == id {
                 if let value = reviews.snapshot(sessionID: session.id).changes { changes[session.id] = value }
             }
-            if changes.count > 1 {
-                let shared = WorkspaceAttribution.overlaps(projectID: id, changes: changes)
-                for sessions in shared.values {
-                    for session in sessions { overlaps[session, default: 0] += 1 }
-                }
-                if !shared.isEmpty {
-                    for (sessionID, value) in changes {
-                        for file in value.files {
-                            guard let graphID = WorkspaceFileIdentity.graphFileID(projectID: id, reviewFileID: file.id),
-                                  let owners = shared[graphID] else { continue }
-                            partners[sessionID, default: [:]][file.id] = owners.subtracting([sessionID]).sorted(by: SceneOrder.precedes)
-                        }
-                    }
-                }
+            guard changes.count > 1 else { continue }
+            let shared = WorkspaceOverlaps.files(changes)
+            for sessions in shared.values {
+                for session in sessions { overlaps[session, default: 0] += 1 }
             }
-            if !changes.isEmpty, graphDemand == nil {
-                if let graph = graphs[id]?.snapshot, let previous = attributionRevision[id], previous != graph.revision,
-                   let old = attributions[id] {
-                    var needed: Set<String> = []
-                    for value in changes.values {
-                        for file in value.files {
-                            if let hint = WorkspaceFileIdentity.directoryHint(projectID: id, reviewFileID: file.id) { needed.insert(hint) }
-                        }
-                    }
-                    if changes.values.contains(where: { !$0.files.isEmpty }) { needed.formUnion(graph.areas.map(\.id)) }
-                    needed.formIntersection(Set(graph.areas.map(\.id)))
-                    if !needed.isSubset(of: memberships[id]?.completeAreas ?? []) {
-                        next[id] = old; stale.insert(id)
-                        continue
-                    }
+            guard !shared.isEmpty else { continue }
+            for (sessionID, value) in changes {
+                for file in value.files {
+                    guard let owners = shared[file.id] else { continue }
+                    partners[sessionID, default: [:]][file.id] = owners.subtracting([sessionID]).sorted(by: SceneOrder.precedes)
                 }
-                next[id] = WorkspaceAttribution.build(projectID: id, changes: changes,
-                                                       membership: memberships[id]?.filesByArea ?? [:])
-                attributionRevision[id] = graphs[id]?.snapshot?.revision
             }
         }
-        if next != attributions { attributions = next }
-        if stale != staleAttributionProjects { staleAttributionProjects = stale }
         if overlaps != overlappingFileCounts { overlappingFileCounts = overlaps }
         if partners != overlapPartners { overlapPartners = partners }
-        rebuildActivityTargets()
-    }
-
-    private func rebuildActivityTargets() {
-        var next: [Int64: ActivityTarget] = [:]
-        for id in projectIDs where graphDemand == nil {
-            let graph = graphs[id]?.snapshot
-            let membership = memberships[id]
-            let complete = graph != nil && membership?.revision == graph?.revision && graphs[id]?.error == nil
-                && Set(graph?.areas.map(\.id) ?? []).isSubset(of: membership?.completeAreas ?? [])
-                && membership?.limitError == nil && membership?.errors.isEmpty == true
-            next.merge(ActivityAttribution.resolve(activity.observations, sessions: sessions, projectID: id,
-                revision: graph?.revision, membership: membership?.filesByArea ?? [:], membershipComplete: complete),
-                       uniquingKeysWith: { first, _ in first })
-        }
-        if next != activityTargets { activityTargets = next }
     }
 }

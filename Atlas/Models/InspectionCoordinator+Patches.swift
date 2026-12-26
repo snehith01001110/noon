@@ -36,7 +36,7 @@ extension InspectionCoordinator {
     static func retriesNextTick(_ key: InspectionKey, _ failure: RuntimeFailure) -> Bool {
         guard failure.code == "not_sent" || failure.code == "busy" else { return false }
         switch key {
-        case .changes, .repository, .graph, .architecture, .diff, .patch, .file, .highlightedFile: return true
+        case .changes, .repository, .architecture, .diff, .patch, .file, .highlightedFile: return true
         default: return false
         }
     }

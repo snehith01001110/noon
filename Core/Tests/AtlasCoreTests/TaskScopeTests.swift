@@ -28,11 +28,9 @@ private func scope(_ name: String = "Interface / UI") -> TaskScope {
     try scope().validate(projectID: project)
 }
 
-@Test func taskCreationPrefillsAreaOwnerAcrossCanvasFocusWithoutGuessingSessionOwnership() {
-    #expect(TaskCreationContext.resolve(selection: .area(projectID: "b", areaID: "area"), canvasScope: .project("a")) == TaskCreationContext(projectID: "b", areaID: "area"))
+@Test func aNewTaskTakesTheShownProjectWithoutGuessingFromATask() {
     #expect(TaskCreationContext.resolve(selection: .session("b"), canvasScope: .project("a")) == TaskCreationContext(projectID: "a"))
     #expect(TaskCreationContext.resolve(selection: .session("b"), canvasScope: .allProjects) == TaskCreationContext(projectID: nil))
-    #expect(TaskCreationContext.resolve(selection: .area(projectID: "b", areaID: "workspace-only"), canvasScope: .project("a")).areaID == nil)
 }
 
 @Test func oldTaskAndSessionRecordsDecodeWithAbsentScopeAndEffectivePrompt() throws {
@@ -43,12 +41,4 @@ private func scope(_ name: String = "Interface / UI") -> TaskScope {
     var fields = try JSONValue.encode(draft)
     if case .object(var value) = fields { value["requested_scope"] = try JSONValue.encode(scope()); fields = .object(value) }
     #expect(try fields.decode(DraftRecord.self).requestedScope == scope())
-}
-
-@Test func scopeAvailabilityUsesExactProjectAndAreaIDsAndKeepsCapturedNames() throws {
-    let captured = scope()
-    let graph = try JSONValue.object(["schema_version": .number(1), "project_id": .string(project), "revision": .string("r"), "observed_at": .number(1), "head_commit": .string("head"), "coverage": .string("inventory_only"), "supported_scope": .string("Fixture"), "diagnostics": .array([]), "file_count": .number(1), "areas": .array([.object(["id": .string(captured.areas[0].id), "name": .string("Renamed"), "kind": .string("directory"), "file_count": .number(1)])]), "edges": .array([])]).decode(ProjectGraphSnapshot.self)
-    #expect(captured.missingAreaIDs(in: graph).isEmpty)
-    #expect(captured.areas[0].name == "Interface / UI")
-    #expect(captured.missingAreaIDs(in: nil) == Set(captured.areas.map(\.id)))
 }

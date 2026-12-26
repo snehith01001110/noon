@@ -20,19 +20,12 @@ public struct AgentMapActivity: Equatable, Sendable {
         return parts.isEmpty ? "No file activity yet" : parts.joined(separator: " · ")
     }
 
-    public static func observed(_ events: [ActivityObservation], sessions: [SessionRecord],
-                                targets: [Int64: ActivityTarget] = [:], area: GraphNodeID? = nil,
-                                revision: String? = nil) -> Self {
+    public static func observed(_ events: [ActivityObservation], sessions: [SessionRecord]) -> Self {
         let owners = Dictionary(sessions.filter { !$0.isArchived }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var result = Self()
         for event in events {
             guard let owner = owners[event.sessionID], event.belongs(to: owner),
                   ["read", "edit", "search"].contains(event.kind) else { continue }
-            if let area {
-                guard let target = targets[event.seq], revision != nil, target.revision == revision,
-                      target.sessionID == owner.id, target.projectID == area.projectID,
-                      target.areaID == area.areaID, target.fileID != nil else { continue }
-            }
             if result.latest == nil || event.seq > result.latest!.seq { result.latest = event }
             // File identities are relative to each isolated workspace.
             let key = event.fileID.map { owner.id + ":" + $0 }

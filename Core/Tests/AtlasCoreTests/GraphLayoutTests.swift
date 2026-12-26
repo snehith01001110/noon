@@ -3,154 +3,6 @@ import Testing
 @testable import AtlasCore
 
 private func node(_ area: String, _ project: String = "p") -> GraphNodeID { GraphNodeID(projectID: project, areaID: area) }
-private func edge(_ a: GraphNodeID, _ b: GraphNodeID) -> GraphConnection { GraphConnection(source: a, target: b) }
-
-private func verifyNonoverlap(_ layout: GraphLayout) {
-    struct Cell: Hashable { let x: Int; let y: Int }
-    var buckets: [Cell: [GraphRect]] = [:]
-    for id in layout.positions.keys.sorted() {
-        let rect = layout.nodeBounds(id)!
-        #expect(rect.origin.isFinite && rect.size.isUsable)
-        let xs = Int(floor(rect.minX / 200))...Int(floor(rect.maxX / 200))
-        let ys = Int(floor(rect.minY / 76))...Int(floor(rect.maxY / 76))
-        for x in xs {
-            for y in ys {
-                let cell = Cell(x: x, y: y)
-                #expect(!buckets[cell, default: []].contains { $0.intersects(rect) })
-                buckets[cell, default: []].append(rect)
-            }
-        }
-    }
-}
-
-@Test func layoutEmptyDuplicateAndDanglingIdentities() {
-    #expect(GraphLayoutEngine.layout(GraphLayoutInput(nodes: [], connections: [])).bounds() == nil)
-    let a = node("a"), b = node("b", "q")
-    let input = GraphLayoutInput(nodes: [a, b, a], connections: [edge(a, node("missing")), edge(a, b), edge(a, a)])
-    let result = GraphLayoutEngine.layout(input)
-    #expect(result.positions.count == 2)
-    verifyNonoverlap(result)
-}
-
-@Test func layoutRanksCyclesAndPacksDisconnectedProjectsDeterministically() throws {
-    let a = node("a"), b = node("b"), c = node("c"), d = node("d"), lone = node("lone")
-    let other = node("a", "q")
-    let input = GraphLayoutInput(nodes: [other, lone, d, c, b, a],
-                                connections: [edge(a, b), edge(b, a), edge(b, c), edge(c, d), edge(a, a)])
-    let layout = GraphLayoutEngine.layout(input)
-    #expect(layout.positions[a]!.x == layout.positions[b]!.x)
-    #expect(layout.positions[c]!.x > layout.positions[b]!.x)
-    #expect(layout.positions[d]!.x > layout.positions[c]!.x)
-    #expect(!layout.projectBounds("p")!.intersects(layout.projectBounds("q")!))
-    #expect(GraphLayoutEngine.layout(GraphLayoutInput(nodes: input.nodes.reversed(), connections: input.connections.reversed())) == layout)
-    verifyNonoverlap(layout)
-}
-
-@Test func layoutRandomizedCycleFixturesStayStableAndDisjoint() {
-    var seed: UInt64 = 381
-    func next(_ limit: Int) -> Int {
-        seed = seed &* 6364136223846793005 &+ 1
-        return Int((seed >> 32) % UInt64(limit))
-    }
-    for _ in 0..<30 {
-        let nodes = (0..<80).map { node(String($0), $0 < 40 ? "p" : "q") }
-        let edges = (0..<180).map { _ in edge(nodes[next(80)], nodes[next(80)]) }
-        let input = GraphLayoutInput(nodes: nodes, connections: edges)
-        let layout = GraphLayoutEngine.layout(input)
-        #expect(layout == GraphLayoutEngine.layout(GraphLayoutInput(nodes: nodes.reversed(), connections: edges.reversed())))
-        verifyNonoverlap(layout)
-    }
-}
-
-@Test func layoutRefreshRetainsManualPlacementAndAddsNodesWithoutOverlap() {
-    let a = node("a"), b = node("b"), removed = node("removed")
-    let saved = GraphLayout(positions: [a: GraphPoint(x: -200, y: 500), b: GraphPoint(x: 900, y: -300), removed: GraphPoint(x: 0, y: 0)])
-    let new = (0..<100).map { node("new-\($0)") }
-    let input = GraphLayoutInput(nodes: [a, b] + new, connections: new.map { edge(a, $0) })
-    let layout = GraphLayoutEngine.layout(input, preserving: saved)
-    #expect(layout.positions[a] == saved.positions[a] && layout.positions[b] == saved.positions[b])
-    #expect(layout.positions[removed] == nil)
-    #expect(layout == GraphLayoutEngine.layout(input, preserving: layout))
-    #expect(layout == GraphLayoutEngine.layout(GraphLayoutInput(nodes: input.nodes.reversed(), connections: input.connections.reversed()), preserving: saved))
-    #expect(layout.positions[new[0]]!.y >= saved.positions[a]!.y)
-    verifyNonoverlap(layout)
-    #expect(GraphLayoutEngine.layout(input, preserving: saved, arrange: true) == GraphLayoutEngine.layout(input))
-    #expect(GraphLayoutEngine.layout(input, preserving: saved, arrange: true).positions[a] != saved.positions[a])
-}
-
-@Test func layoutNewProjectsReserveUnloadedPositionsWithoutExposingNodes() {
-    let reservedNode = node("old", "unloaded"), a = node("a"), b = node("b", "q")
-    let reserved = GraphLayout(positions: [reservedNode: GraphPoint(x: 0, y: 0)])
-    let input = GraphLayoutInput(nodes: [a, b], connections: [])
-    let placed = GraphLayoutEngine.layout(input, reserving: reserved)
-    #expect(Set(placed.positions.keys) == [a, b])
-    #expect(placed.projectBounds("unloaded") == nil)
-    for id in [a, b] { #expect(!placed.nodeBounds(id)!.intersects(reserved.nodeBounds(reservedNode)!)) }
-    #expect(placed == GraphLayoutEngine.layout(input, preserving: placed, reserving: reserved))
-    verifyNonoverlap(placed)
-    let invalid = GraphLayout(positions: [reservedNode: GraphPoint(x: .nan, y: .infinity), a: GraphPoint(x: 500, y: 500)])
-    #expect(GraphLayoutEngine.layout(input, reserving: invalid) == GraphLayoutEngine.layout(input))
-}
-
-@Test func layoutAddedNodesAvoidUnloadedOccupancyWithoutMovingSurvivors() {
-    let a = node("a"), b = node("b"), old = node("a", "unloaded")
-    let saved = GraphLayout(positions: [a: GraphPoint(x: 0, y: 0)])
-    let reserved = GraphLayout(positions: [old: GraphPoint(x: 0, y: 108)])
-    let placed = GraphLayoutEngine.layout(GraphLayoutInput(nodes: [a, b], connections: [edge(a, b)]), preserving: saved, reserving: reserved)
-    #expect(placed.positions[a] == saved.positions[a])
-    #expect(placed.positions[old] == nil)
-    #expect(!placed.nodeBounds(b)!.intersects(reserved.nodeBounds(old)!))
-    verifyNonoverlap(placed)
-}
-
-@Test func layoutArrangeRespectsUnloadedOtherProjectsWithoutReturningReservations() {
-    let a = node("a"), b = node("b"), old = node("a", "unloaded")
-    let input = GraphLayoutInput(nodes: [a, b], connections: [edge(a, b)])
-    let saved = GraphLayout(positions: [a: GraphPoint(x: 0, y: 0), b: GraphPoint(x: 0, y: 108)])
-    let reserved = GraphLayout(positions: [old: GraphPoint(x: 0, y: 0)])
-    let scoped = GraphLayoutEngine.arrangeProject("p", in: input, preserving: saved, reserving: reserved)
-    let all = GraphLayoutEngine.layout(input, preserving: saved, reserving: reserved, arrange: true)
-    for arranged in [scoped, all] {
-        #expect(Set(arranged.positions.keys) == [a, b])
-        #expect(!arranged.projectBounds("p")!.intersects(reserved.projectBounds("unloaded")!))
-        verifyNonoverlap(arranged)
-    }
-}
-
-@Test func layoutIgnoresSnapshotStatusAndDisplayMetadata() throws {
-    func snapshot(_ revision: String, _ coverage: String, _ name: String, _ count: Int) throws -> ProjectGraphSnapshot {
-        let raw = """
-        {"schema_version":1,"project_id":"p","revision":"\(revision)","observed_at":42,"head_commit":"fixture-head",
-         "coverage":"\(coverage)","supported_scope":"fixture","diagnostics":[],"file_count":\(count),
-         "areas":[{"id":"a","name":"\(name)","kind":"directory","file_count":\(count)}],"edges":[]}
-        """
-        return try JSONDecoder().decode(ProjectGraphSnapshot.self, from: Data(raw.utf8))
-    }
-    let first = GraphLayoutInput(snapshots: [try snapshot("first", "inventory_only", "Old title", 1)])
-    let second = GraphLayoutInput(snapshots: [try snapshot("second", "partial", "New title", 400)])
-    #expect(GraphLayoutEngine.layout(first) == GraphLayoutEngine.layout(second))
-    let moved = GraphLayout(positions: [node("a"): GraphPoint(x: 873, y: -30)])
-    #expect(GraphLayoutEngine.layout(second, preserving: moved) == moved)
-}
-
-@Test func layoutRoutesAndBoundingBoxInteractionUseWorldCoordinates() {
-    let a = node("a"), b = node("b"), c = node("c")
-    let layout = GraphLayout(positions: [a: GraphPoint(x: 0, y: 0), b: GraphPoint(x: 400, y: 200), c: GraphPoint(x: 0, y: 300)])
-    for connection in [edge(a, b), edge(b, a), edge(a, c)] {
-        let points = layout.route(connection)!
-        #expect(points.allSatisfy { $0.isFinite })
-        for pair in zip(points, points.dropFirst()) { #expect(pair.0.x == pair.1.x || pair.0.y == pair.1.y) }
-        #expect(points.first!.x == layout.nodeBounds(connection.source)!.maxX)
-        #expect(points.last!.x == layout.nodeBounds(connection.target)!.minX)
-    }
-    #expect(layout.route(edge(a, a)) == nil)
-    #expect(layout.route(edge(a, node("missing"))) == nil)
-    let viewport = WorkspaceViewport(x: -40, y: 10, scale: 2)
-    let click = viewport.viewPoint(from: GraphPoint(x: 100, y: 38))
-    #expect(layout.hitTest(worldPoint: viewport.worldPoint(from: click)) == a)
-    #expect(layout.hitTest(worldPoint: GraphPoint(x: 300, y: 0)) == nil)
-    #expect(layout.visibleNodes(in: GraphRect(origin: GraphPoint(x: -1, y: -1), size: GraphSize(width: 202, height: 78))) == [a])
-}
 
 @Test func viewportInverseZoomAnchoringAndPanAgreeAtScaleLimits() {
     for scale in [0.1, 0.75, 1, 4] {
@@ -195,17 +47,17 @@ private func verifyNonoverlap(_ layout: GraphLayout) {
 }
 
 @Test func viewportFitsAllOrSelectionAndHandlesEmptyView() {
-    let layout = GraphLayout(positions: [node("a"): GraphPoint(x: -400, y: 800), node("b"): GraphPoint(x: 1300, y: 1200)])
+    let one = GraphRect(origin: GraphPoint(x: -400, y: 800), size: GraphMetrics.nodeSize)
+    let all = one.union(GraphRect(origin: GraphPoint(x: 1300, y: 1200), size: GraphMetrics.nodeSize))
     let size = GraphSize(width: 1000, height: 600)
-    for bounds in [layout.bounds(), layout.bounds(for: [node("a")])] {
-        let fitted = WorkspaceViewport.fitting(bounds, in: size)
-        let rect = bounds!
+    for rect in [all, one] {
+        let fitted = WorkspaceViewport.fitting(rect, in: size)
         let top = fitted.viewPoint(from: rect.origin), bottom = fitted.viewPoint(from: GraphPoint(x: rect.maxX, y: rect.maxY))
         #expect(top.x >= 32 - 0.000001 && top.y >= 32 - 0.000001)
         #expect(bottom.x <= size.width - 32 + 0.000001 && bottom.y <= size.height - 32 + 0.000001)
     }
     #expect(WorkspaceViewport.fitting(nil, in: size) == WorkspaceViewport())
-    #expect(WorkspaceViewport.fitting(layout.bounds(), in: GraphSize(width: 0, height: 0)) == WorkspaceViewport())
+    #expect(WorkspaceViewport.fitting(all, in: GraphSize(width: 0, height: 0)) == WorkspaceViewport())
 }
 
 @Test func layoutPersistenceRoundTripPreservesFocusAndLeavesSessionAndSourceFilesAlone() throws {
@@ -249,18 +101,6 @@ private func verifyNonoverlap(_ layout: GraphLayout) {
     #expect(try Data(contentsOf: storage.fileURL) == bytes)
 }
 
-@Test func scopedArrangeKeepsOtherProjectsFixedAndPacksAnExpandedGroup() {
-    let p = (0..<3).map { node(String($0), "p") }, q = (0..<20).map { node(String($0), "q") }
-    let input = GraphLayoutInput(nodes: p + q, connections: zip(q, q.dropFirst()).map { edge($0.0, $0.1) })
-    let saved = GraphLayout(positions: [p[0]: GraphPoint(x: 0, y: 100), p[1]: GraphPoint(x: 600, y: 100),
-                                      p[2]: GraphPoint(x: 0, y: 500), q[0]: GraphPoint(x: 0, y: 140)])
-    let result = GraphLayoutEngine.arrangeProject("q", in: input, preserving: saved)
-    for id in p { #expect(result.positions[id] == saved.positions[id]) }
-    #expect(!result.projectBounds("p")!.intersects(result.projectBounds("q")!))
-    verifyNonoverlap(result)
-    #expect(result == GraphLayoutEngine.arrangeProject("q", in: input, preserving: result))
-}
-
 @Test func layoutPersistenceRejectsCorruptionFutureSchemasDuplicatesAndInvalidGeometry() throws {
     let directory = atlasFixtureDirectory.appendingPathComponent("atlas-layout-invalid-\(UUID())")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -281,61 +121,6 @@ private func verifyNonoverlap(_ layout: GraphLayout) {
     }
     try Data(repeating: 0, count: 16 * 1024 * 1024 + 1).write(to: storage.fileURL)
     #expect(throws: WorkspaceLayoutStorageError.self) { try storage.load() }
-}
-
-@Test func layoutSyntheticStressMeasuresDeepChainsCyclesAndDisconnectedGroups() {
-    let nodes = (0..<6000).map { node(String(format: "%05d", $0), "project-\($0 / 1000)") }
-    var edges: [GraphConnection] = []
-    for i in 0..<4000 where i % 1000 != 999 { edges.append(edge(nodes[i], nodes[i + 1])) }
-    for start in [2000, 3000] { edges.append(edge(nodes[start + 999], nodes[start])) }
-    let input = GraphLayoutInput(nodes: nodes, connections: edges)
-    let clock = ContinuousClock(), start = clock.now
-    let layout = GraphLayoutEngine.layout(input)
-    let elapsed = start.duration(to: clock.now)
-    print("G08 stress: 6000 nodes / \(edges.count) edges, initial layout \(elapsed)")
-    #expect(layout.positions.count == 6000)
-    let fitted = WorkspaceViewport.fitting(layout.bounds(), in: GraphSize(width: 1120, height: 720))
-    let bounds = layout.bounds()!
-    let top = fitted.viewPoint(from: bounds.origin)
-    let bottom = fitted.viewPoint(from: GraphPoint(x: bounds.maxX, y: bounds.maxY))
-    #expect(top.x >= 32 - 0.000001 && top.y >= 32 - 0.000001 && bottom.x <= 1088 + 0.000001 && bottom.y <= 688 + 0.000001)
-    #expect(layout == GraphLayoutEngine.layout(GraphLayoutInput(nodes: nodes.reversed(), connections: edges.reversed())))
-    verifyNonoverlap(layout)
-    for project in 0..<5 {
-        #expect(!layout.projectBounds("project-\(project)")!.intersects(layout.projectBounds("project-\(project + 1)")!))
-    }
-    let refreshStart = clock.now
-    #expect(GraphLayoutEngine.layout(input, preserving: layout) == layout)
-    print("G08 stress: preserved refresh \(refreshStart.duration(to: clock.now))")
-}
-
-@Test func independentlyArrivingProjectsKeepTheirGroupBoundsSeparate() {
-    let originalNodes = (0..<4).map { node("area\($0)", "existing") }
-    let original = GraphLayoutEngine.layout(GraphLayoutInput(nodes: originalNodes, connections: []))
-    let arrivingNodes = (0..<40).map { node("area\($0)", "arriving") }
-    let arrivingEdges = zip(arrivingNodes, arrivingNodes.dropFirst()).map { edge($0, $1) }
-    let input = GraphLayoutInput(nodes: originalNodes + arrivingNodes, connections: arrivingEdges)
-    let result = GraphLayoutEngine.layout(input, preserving: original)
-    for id in originalNodes { #expect(result.positions[id] == original.positions[id]) }
-    #expect(!result.projectBounds("existing")!.intersects(result.projectBounds("arriving")!))
-    let independent = GraphLayoutEngine.layout(GraphLayoutInput(nodes: arrivingNodes, connections: arrivingEdges))
-    for (first, second) in zip(arrivingNodes, arrivingNodes.dropFirst()) {
-        #expect(result.positions[second]!.x - result.positions[first]!.x == independent.positions[second]!.x - independent.positions[first]!.x)
-        #expect(result.positions[second]!.y - result.positions[first]!.y == independent.positions[second]!.y - independent.positions[first]!.y)
-    }
-    #expect(GraphLayoutEngine.layout(input, preserving: result) == result)
-}
-
-@Test func compactProjectsClosesGapsWithoutChangingInternalArrangement() {
-    let a = node("a", "first"), b = node("b", "first"), c = node("c", "second")
-    let saved = GraphLayout(positions: [a: GraphPoint(x: -400, y: 800), b: GraphPoint(x: -80, y: 920), c: GraphPoint(x: 900, y: 5000)])
-    let packed = GraphLayoutEngine.compactProjects(saved)
-    #expect(packed.positions[a] == GraphPoint(x: 0, y: 0))
-    #expect(packed.positions[b] == GraphPoint(x: 320, y: 120))
-    #expect(packed.projectBounds("second")!.minY == packed.projectBounds("first")!.maxY + GraphMetrics.projectGap)
-    #expect(GraphLayoutEngine.compactProjects(packed) == packed)
-    #expect(Set(packed.positions.keys) == Set(saved.positions.keys))
-    #expect(GraphLayoutEngine.compactProjects(GraphLayout()).positions.isEmpty)
 }
 
 @Test func viewportPlacesAWorldRectInsideAViewRect() {

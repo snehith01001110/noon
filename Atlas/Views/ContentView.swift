@@ -425,8 +425,6 @@ struct ContentView: View {
     @ViewBuilder private var inspector: some View {
         switch store.workspace.state.selection {
         case .session(let id): SessionInspector(sessionID: id)
-        case .area(let project, let area): GraphInspector(projectID: project, areaID: area, edgeID: nil).id("\(project):\(area)")
-        case .dependency(let project, let edge): GraphInspector(projectID: project, areaID: nil, edgeID: edge).id("\(project):\(edge)")
         case .entity(let project, let entity): ArchitectureInspector(projectID: project, selection: .entity(entity)).id("\(project):e:\(entity)")
         case .mapEdge(let project, let edge): ArchitectureInspector(projectID: project, selection: .edge(edge)).id("\(project):x:\(edge)")
         case .project(let id): ProjectInspector(projectID: id).id("project:\(id)")
@@ -865,7 +863,7 @@ struct WorkspaceSearchView: View {
     }
     private func select(_ entry: Entry) {
         switch entry.selection {
-        case .area(let project, _), .dependency(let project, _), .entity(let project, _), .mapEdge(let project, _): store.workspace.focus(.project(project))
+        case .entity(let project, _), .mapEdge(let project, _): store.workspace.focus(.project(project))
         default: break
         }
         store.workspace.select(entry.selection); dismiss()

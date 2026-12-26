@@ -240,7 +240,6 @@ import Foundation
     func refreshProjectMap(_ id: String) {
         guard let connection = connection(forProject: id), connection.ready else { return }
         connection.inspections.refreshArchitecture(projectID: id)
-        connection.inspections.refreshGraph(projectID: id)
     }
     var fileLookupAvailable: Bool { connections.contains { $0.ready && $0.inspections.goToFileAvailable } }
     var localActiveSessionCount: Int { local.sessions.activeTaskCount }

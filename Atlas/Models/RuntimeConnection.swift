@@ -74,7 +74,7 @@ import Foundation
 
     init(endpoint: RuntimeEndpoint, directory: RuntimeDirectory, workspace: WorkspaceModel) {
         self.endpoint = endpoint; self.directory = directory; self.workspace = workspace
-        inspections = InspectionCoordinator(workspace: workspace, reviews: reviews, legacyGraphsOnDemand: true, files: files)
+        inspections = InspectionCoordinator(workspace: workspace, reviews: reviews, files: files)
         inspections.updatesWorkspaceAvailability = false
         inspections.computer = endpoint.hostID ?? ""
         commits.onWrite = { [weak self] in self?.inspections.refreshReview(sessionID: $0) }

@@ -37,7 +37,7 @@ final class WorkspaceModel: ObservableObject {
     /// nothing selected doesn't (the pane may still show a Repository, `detailContent`).
     var hasDetailSelection: Bool {
         switch state.selection {
-        case .session, .area, .dependency, .entity, .mapEdge, .project, .file: true
+        case .session, .entity, .mapEdge, .project, .file: true
         case .none, .declaredRelationship: false
         }
     }
@@ -52,24 +52,6 @@ final class WorkspaceModel: ObservableObject {
     var hasDetailContent: Bool { detailContent != nil }
     var inspectorExpanded: Bool { panes.focusMode == .details && hasDetailContent }
     var detailsVisible: Bool { panes.detailsVisible(hasSelection: hasDetailContent) }
-    @Published private var lastSelectedArea: GraphNodeID?
-    var relationshipCategories: Set<GraphRelationshipCategory> {
-        get { panes.preferences.relationshipCategories }
-        set { panes.preferences.relationshipCategories = newValue; persistPresentation() }
-    }
-    var relationshipsAtSelectedAreaOnly: Bool {
-        get { panes.preferences.selectedAreaOnly }
-        set { panes.preferences.selectedAreaOnly = newValue; persistPresentation() }
-    }
-    var relationshipFocus: GraphNodeID? {
-        guard relationshipsAtSelectedAreaOnly else { return nil }
-        return lastSelectedArea
-    }
-    func showsRelationship(_ edge: GraphEdge, projectID: String) -> Bool {
-        guard relationshipCategories.contains(edge.category) else { return false }
-        guard let focus = relationshipFocus else { return true }
-        return projectID == focus.projectID && (edge.sourceAreaID == focus.areaID || edge.targetAreaID == focus.areaID)
-    }
     private var storage: WorkspaceLayoutStorage?
     private var presentationStorage: WorkspacePresentationStorage?
     private var layoutWritesBlocked = false
@@ -173,7 +155,7 @@ final class WorkspaceModel: ObservableObject {
         // Scope navigation is an explicit request to frame that project/overview.
         // A graph selection from the previous scope must not steal the camera.
         switch state.selection {
-        case .area, .dependency, .declaredRelationship, .entity, .mapEdge, .file: select(.none)
+        case .declaredRelationship, .entity, .mapEdge, .file: select(.none)
         case .session, .project, .none: break
         }
         state.canvasScope = scope
@@ -184,7 +166,7 @@ final class WorkspaceModel: ObservableObject {
     }
     func clearMapSelection() {
         switch state.selection {
-        case .area, .dependency, .declaredRelationship, .entity, .mapEdge, .file: select(.none)
+        case .declaredRelationship, .entity, .mapEdge, .file: select(.none)
         case .session, .project, .none: break
         }
     }
@@ -329,14 +311,8 @@ final class WorkspaceModel: ObservableObject {
         selectionRevision &+= 1
         // A system or connection is shown on the map: bring its tab forward.
         switch selection {
-        case .area, .dependency, .declaredRelationship, .entity, .mapEdge, .file: workbench.activate(.map)
+        case .declaredRelationship, .entity, .mapEdge, .file: workbench.activate(.map)
         case .session, .project, .none: break
-        }
-        switch selection {
-        case .area(let project, let area): lastSelectedArea = GraphNodeID(projectID: project, areaID: area)
-        case .dependency(let project, _):
-            if lastSelectedArea?.projectID != project { lastSelectedArea = nil }
-        case .session, .none, .declaredRelationship, .entity, .mapEdge, .project, .file: lastSelectedArea = nil
         }
         if hasDetailSelection { panes.revealDetails(); persistPresentation() }
         // Clearing the selection under Focus Details restores the panes, as before,
@@ -518,19 +494,6 @@ final class WorkspaceModel: ObservableObject {
         }
     }
 
-    /// A new graph snapshot clears selections of areas and relationships it no longer has.
-    func updateGraph(_ snapshot: ProjectGraphSnapshot) {
-        if let focus = lastSelectedArea, focus.projectID == snapshot.projectID,
-           focus.areaID != "workspace-only", !snapshot.areas.contains(where: { $0.id == focus.areaID }) { lastSelectedArea = nil }
-        switch state.selection {
-        case .area(let project, let area) where project == snapshot.projectID && area != "workspace-only":
-            if !snapshot.areas.contains(where: { $0.id == area }) { select(.none) }
-        case .dependency(let project, let edge) where project == snapshot.projectID:
-            if !snapshot.edges.contains(where: { $0.id == edge }) { select(.none) }
-        default: break
-        }
-    }
-
     func persistLayout() {
         pendingSave?.cancel(); pendingSave = nil
         guard let storage, !layoutWritesBlocked else { return }
@@ -576,7 +539,6 @@ final class WorkspaceModel: ObservableObject {
         if self.projectOrder != order { self.projectOrder = order }
         let removedProjects = !knownProjectIDs.subtracting(projectIDs).isEmpty
         if knownProjectIDs != projectIDs { knownProjectIDs = projectIDs }
-        if let focus = lastSelectedArea, !projectIDs.contains(focus.projectID) { lastSelectedArea = nil }
         let previous = state
         var nextState = state
         let sessionIDs = Set(sessions.filter { !$0.isArchived }.map(\.id))

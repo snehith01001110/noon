@@ -376,43 +376,6 @@ public struct ActivityTimeline: Equatable, Sendable {
     }
 }
 
-public struct ActivityTarget: Equatable, Sendable {
-    public let sessionID: String
-    public let projectID: String
-    public let fileID: String?
-    public let areaID: String?
-    public let revision: String?
-}
-
-public enum ActivityAttribution {
-    /// No prefix/name matching. Unknown sessions cannot establish workspace ownership.
-    /// Partial, stale, missing and ambiguous membership never establishes an area.
-    public static func resolve(_ events: [ActivityObservation], sessions: [SessionRecord],
-                               projectID: String, revision: String?, membership: [String: [GraphFile]],
-                               membershipComplete: Bool) -> [Int64: ActivityTarget] {
-        let owners = Dictionary(grouping: sessions, by: \.id)
-        var areasByFile: [String: Set<String>] = [:]
-        if membershipComplete, revision != nil {
-            for (area, files) in membership {
-                for file in files { areasByFile[file.id, default: []].insert(area) }
-            }
-        }
-        var result: [Int64: ActivityTarget] = [:]
-        for event in events where event.projectID == projectID {
-            guard let records = owners[event.sessionID], records.count == 1,
-                  let owner = records.first, event.belongs(to: owner) else { continue }
-            // Source/kind validation also protects direct callers outside the timeline.
-            guard (try? event.validate()) != nil else { continue }
-            let graphID = event.fileID.flatMap { WorkspaceFileIdentity.graphFileID(projectID: projectID, reviewFileID: $0) }
-            let areas = graphID.flatMap { areasByFile[$0] } ?? []
-            let area = areas.count == 1 ? areas.first : nil
-            result[event.seq] = ActivityTarget(sessionID: event.sessionID, projectID: projectID,
-                                               fileID: graphID, areaID: area, revision: area == nil ? nil : revision)
-        }
-        return result
-    }
-}
-
 public protocol ActivityLoading: Sendable {
     func activity(cursor: String?) async throws -> ActivityPage
 }

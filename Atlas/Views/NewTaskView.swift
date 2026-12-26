@@ -16,13 +16,9 @@ struct NewTaskView: View {
     @State private var projectID: UUID?
     /// XP9: the other projects of its computer the task also works in.
     @State private var also: [String] = []
-    @State private var selectedAreas: Set<String> = []
-    @State private var areaQuery = ""
     /// Systems selected on the map (SM12), by entity ID in selection order.
     @State private var selectedSystems: [String] = []
     @State private var systemQuery = ""
-    /// Preselected target areas that no system carries (shown, not sent).
-    @State private var unmatchedAreas = 0
     /// PL5: the agent's model, mode and other options (remembered per project and agent).
     @State private var options = AgentOptions()
     @State private var customModel = false
@@ -39,7 +35,7 @@ struct NewTaskView: View {
     private var taskAgent: AgentChoice { agentChoices.first { $0.name == store.preferredAgent } ?? agentChoices[0] }
     private var projectKey: String? { projectID?.uuidString.lowercased() }
     private var mapProjection: ArchitectureProjection? { projectKey.flatMap { store.architectureMap.projections[$0] } }
-    /// Systems replace target areas when the runtime takes them and the map is loaded.
+    /// The runtime takes systems, and the map is loaded.
     private var usesSystems: Bool { connection.taskContextAvailable && mapProjection != nil }
     /// Entities of the current scene's outline (not its connections), at most 500.
     private var systemRows: [ArchitectureOutlineRow] {
@@ -59,24 +55,6 @@ struct NewTaskView: View {
     private var contextValid: Bool {
         selectedSystems.isEmpty || !usesSystems || requestedContext.map { $0.systems.count == selectedSystems.count && (try? $0.validate(projectID: $0.projectID)) != nil } == true
     }
-    private var graph: ProjectGraphSnapshot? { projectID.flatMap { connection.inspections.graphs[$0.uuidString.lowercased()]?.snapshot } }
-    /// Target areas are sent only from the legacy picker; with Systems shown, a
-    /// preselected area becomes its system instead (`adoptAreas`).
-    /// P1.14b: no target areas are sent any more; an area a task was started from
-    /// becomes its system when the map is loaded (`adoptAreas`), else nothing.
-    private var requestedScope: TaskScope? { nil }
-    private var scopeValid: Bool { true }
-    /// Moves selected target areas to the systems that carry their legacy area key
-    /// (SM06.0 source groups), so nothing hidden is sent when Systems replaces areas.
-    private func adoptAreas() {
-        guard usesSystems, let key = projectKey, let projection = mapProjection, !selectedAreas.isEmpty else { return }
-        let adopted = ArchitectureTaskContext.entityIDs(forAreaIDs: selectedAreas.sorted(), projectID: key, publication: projection.publication)
-        for id in adopted.ids where !selectedSystems.contains(id) {
-            if selectedSystems.count < ArchitectureTaskContext.maxSystems { selectedSystems.append(id) } else { unmatchedAreas += 1 }
-        }
-        unmatchedAreas += adopted.unmatched
-        selectedAreas.removeAll()
-    }
     private var contextProblem: String? {
         guard usesSystems, !selectedSystems.isEmpty else { return nil }
         guard let context = requestedContext, context.systems.count == selectedSystems.count else {
@@ -92,7 +70,7 @@ struct NewTaskView: View {
     private var attachments: ComposerAttachments { store.attachments }
     @State private var dropping = false
     private var canStart: Bool {
-        projectID != nil && scopeValid && contextValid && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        projectID != nil && contextValid && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && TaskInstructions.problem(title) == nil && !store.busy && connection.ready
     }
     private func submitTask() {
@@ -102,7 +80,7 @@ struct NewTaskView: View {
             store.rememberAgentOptions(options, projectID: key, agent: taskAgent.name)
         }
         let after = connection.startAfterAvailable && runningTasks.contains { $0.id == startAfter } ? startAfter : nil
-        store.sendTask(from: .sheet, agent: taskAgent, title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext,
+        store.sendTask(from: .sheet, agent: taskAgent, title: title, projectID: projectID, requestedContext: requestedContext,
                       also: alsoShown ? also : [], options: options, after: after)
     }
     private func loadOptions() {
@@ -210,15 +188,12 @@ struct NewTaskView: View {
                 title = store.newTaskPrompt
                 if let id = store.newTaskContext.projectID { projectID = UUID(uuidString: id) }
                 else if projects.count == 1 { projectID = projects[0].id }
-                if let area = store.newTaskContext.areaID { selectedAreas = [area] }
                 if let entity = store.newTaskContext.entityID { selectedSystems = [entity] }
-                adoptAreas()
             }
-            .onChange(of: usesSystems) { _, _ in adoptAreas() }
             .onChange(of: projectID, initial: true) { _, _ in loadAlso(); loadOptions() }
             .onChange(of: store.preferredAgent) { _, _ in loadOptions() }
             .onChange(of: projectID) { old, new in
-                if old != nil && old != new { selectedAreas.removeAll(); areaQuery = ""; selectedSystems.removeAll(); systemQuery = ""; unmatchedAreas = 0 }
+                if old != nil && old != new { selectedSystems.removeAll(); systemQuery = "" }
             }
     }
 
@@ -248,8 +223,7 @@ struct NewTaskView: View {
                 }
             }
             agentOptionsFields
-            // P1.14b (the user's decision, November 16): the legacy "target areas"
-            // picker is gone; the map's systems are the one way to give context.
+            // P1.14b: the map's systems are the one way to give context.
             if usesSystems { systemsPicker }
             if skills.showing { SkillSuggestionList(model: skills).atlasPanel() }
             // Above the text: under it, it could be scrolled out of sight.
@@ -399,10 +373,6 @@ struct NewTaskView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(maxHeight: 140)
             if let problem = contextProblem { Label(problem, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber) }
-            if unmatchedAreas > 0 {
-                Label(unmatchedAreas == 1 ? "The selected area has no matching system. Choose systems instead." : "\(unmatchedAreas) selected areas have no matching system. Choose systems instead.",
-                      systemImage: "info.circle").font(.caption).foregroundStyle(AtlasTheme.amber)
-            }
             if !selectedSystems.isEmpty { Button("Clear Systems") { selectedSystems.removeAll() }.font(.caption) }
             Text("Context for the agent. It can still edit any file.").font(.caption).foregroundStyle(AtlasTheme.muted)
         }.font(.system(size: AtlasTheme.TextSize.small))
@@ -412,7 +382,7 @@ struct NewTaskView: View {
     @ViewBuilder private var buttons: some View {
         // SK3: while suggestions show, Escape closes them first (the editor takes it).
         Button("Cancel") { if attachments.sender == .sheet { attachments.stopSending() }; store.runtimeError = nil; dismiss() }.keyboardShortcut(skills.showing ? nil : .cancelAction)
-        Button("Save Draft") { store.saveDraft(title: title, provider: taskAgent.name, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
+        Button("Save Draft") { store.saveDraft(title: title, provider: taskAgent.name, projectID: projectID, requestedContext: requestedContext) }
             .disabled(!canSave)
             .help(attachments.isEmpty ? "" : TaskAttachments.notHere)
         if attachments.sender == .sheet { AttachmentUploadButton(attachments: attachments) }
