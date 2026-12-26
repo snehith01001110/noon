@@ -38,6 +38,7 @@ is this checkout, and the only standing worktree is `~/Developer/atlas-play`
 (above). A session running as a Noon task works in that task's workspace
 (AGENTS.md, "Work where Noon can see you"). Other checkouts (a release
 candidate's source, a regression or review, work started outside Noon) are
-temporary worktrees in `~/Developer`, removed when done, with
+temporary worktrees in `~/Developer`, removed when done (AGENTS.md, "Work
+where Noon can see you"), a release's or a regression's with
 their logs kept in this checkout's `build/<Task>/`. Logs of the former
 `atlas-rc3` and `atlas-rg6` worktrees are in `build/FromWorktrees/`.

@@ -5,7 +5,8 @@
 # failing static check among them), a dry run, a landing that pushes, deletes the task's
 # remote branch and moves Play, a Play with changes left alone (exit 3), a rerun
 # finishing what is left, a remote task branch holding other commits kept, and a failed
-# push (exit 4) that still moves Play.
+# push (exit 4) that still moves Play; and a worktree of the folder for work outside Noon,
+# removed with its branch only once all of it landed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 land="${PWD}/scripts/land.sh"
@@ -24,7 +25,7 @@ fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
 run_land() {
   local dir=$1; shift
   set +e
-  output=$(cd "${dir}" && ATLAS_LAND_PLAY="${root}/play" "${land}" "$@" 2>&1)
+  output=$(cd "${dir}" && ATLAS_LAND_PLAY="${root}/play" ATLAS_LAND_OUTSIDE="${root}/developer" "${land}" "$@" 2>&1)
   status=$?
   set -e
 }
@@ -215,6 +216,44 @@ rm "${root}/origin.git/hooks/pre-receive"
 run_land "${root}/fourth"
 expect 0 "pushed main to origin" "a rerun pushes"
 [ "$(heads)" = "${fourth_head} ${fourth_head}" ] && pass "origin has the fourth task" || fail "origin has the fourth task"
+
+[ -d "${root}/fourth" ] && pass "a worktree elsewhere stays" || fail "a worktree elsewhere stays"
+
+# Work outside Noon, in the folder for it: the worktree goes once all of it landed.
+mkdir "${root}/developer"
+outside="${root}/developer/fifth"
+git -C "${root}/main" worktree add -q -b outside/fifth "${outside}" main
+printf 'build\ntarget\n*.key\n' >"${outside}/.gitignore"
+mkdir -p "${outside}/build/logs" "${outside}/deep/target"
+echo log >"${outside}/build/logs/a.log" && echo object >"${outside}/deep/target/a.o"
+echo mine >"${outside}/private.key"
+git -C "${outside}" add .gitignore && git -C "${outside}" commit -qm "fifth task"
+run_land "${outside}" --dry-run
+expect 0 "remove this worktree" "a dry run says the worktree would go"
+[ -d "${outside}" ] && pass "and leaves it" || fail "and leaves it"
+echo edit >>"${root}/play/file.txt"
+run_land "${outside}"
+expect 3 "Play NOT updated" "with Play held up, the worktree isn't removed"
+[ -d "${outside}" ] && pass "it can be run again there" || fail "it can be run again there"
+git -C "${root}/play" checkout -q -- file.txt
+run_land "${outside}"
+expect 0 "private.key" "an ignored file that isn't build output is named"
+[ -e "${outside}/private.key" ] && pass "and keeps the worktree" || fail "and keeps the worktree"
+rm "${outside}/private.key"
+run_land "${outside}" --keep
+expect 0 "now builds main" "--keep lands"
+[ -d "${outside}" ] && pass "and keeps the worktree when asked" || fail "and keeps the worktree when asked"
+git -C "${root}/main" worktree lock "${outside}"
+run_land "${outside}"
+expect 0 "kept " "a locked worktree is kept"
+[ -d "${outside}" ] && pass "with its files" || fail "with its files"
+git -C "${root}/main" worktree unlock "${outside}"
+run_land "${outside}"
+expect 0 "removed the worktree" "a landed worktree outside Noon is removed"
+[ ! -e "${outside}" ] && ! git -C "${root}/main" rev-parse --verify --quiet refs/heads/outside/fifth >/dev/null &&
+  pass "its folder and its branch are gone" || fail "its folder and its branch are gone"
+git -C "${root}/main" cat-file -e main:.gitignore && [ "$(git -C "${root}/main" rev-parse main)" = "$(git -C "${root}/origin.git" rev-parse main)" ] &&
+  pass "its work is on main, here and on origin" || fail "its work is on main, here and on origin"
 
 if [ "${failures}" -gt 0 ]; then
   echo "test_land: ${failures} failed"

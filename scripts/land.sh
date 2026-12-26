@@ -5,6 +5,7 @@
 #
 #   scripts/land.sh            # land: fast-forward, push, update the Play folder
 #   scripts/land.sh --dry-run  # the same checks; prints the plan and changes nothing
+#   scripts/land.sh --keep     # land, and keep a worktree of ~/Developer (below)
 #
 # It refuses, with the reason and exit 1, when the workspace is on `main`, isn't on a
 # branch or has uncommitted changes; when its branch doesn't contain `main`, or
@@ -18,6 +19,11 @@
 # (CLAUDE.md; `ATLAS_LAND_PLAY`, default ~/Developer/atlas-play) to `main` when its
 # status is clean. A Play folder with changes is never stashed or overwritten.
 #
+# Last, a worktree directly in ~/Developer (`ATLAS_LAND_OUTSIDE`: work done outside Noon,
+# which no cleanup of Noon's sees) is removed with its branch, build output and logs, once
+# all of that worked. It stays, with the reason, when it is locked, was changed meanwhile or
+# holds an ignored file that isn't build output. Noon's own workspaces are Noon's to free.
+#
 # Exit status: 0 landed, pushed and Play updated; 1 refused, nothing changed; 3 landed
 # and pushed, Play not updated (the line says why); 4 landed locally, the push failed
 # (Play updated if it could be). Running it again finishes what is left. It doesn't
@@ -27,11 +33,13 @@ set -euo pipefail
 
 target=main
 dry_run=0
+keep=0
 for argument in "$@"; do
   case "${argument}" in
     --dry-run) dry_run=1 ;;
-    -h | --help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "usage: scripts/land.sh [--dry-run]" >&2; exit 2 ;;
+    --keep) keep=1 ;;
+    -h | --help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "usage: scripts/land.sh [--dry-run] [--keep]" >&2; exit 2 ;;
   esac
 done
 
@@ -106,6 +114,9 @@ else
   merge_plan="fast-forward ${target} in ${main_dir}: ${main_commit:0:8} → ${head:0:8} ($(git rev-list --count "${main_commit}..${head}") commits of ${branch})"
 fi
 play="${ATLAS_LAND_PLAY:-${HOME}/Developer/atlas-play}"
+outside=0
+parent=$(cd "${ATLAS_LAND_OUTSIDE:-${HOME}/Developer}" 2>/dev/null && pwd -P || true)
+if [ "${keep}" = 0 ] && [ -n "${parent}" ] && [ "$(dirname "$(pwd -P)")" = "${parent}" ]; then outside=1; fi
 
 if [ "${dry_run}" = 1 ]; then
   say "dry run: nothing changed. The plan:"
@@ -116,6 +127,7 @@ if [ "${dry_run}" = 1 ]; then
     say "  no origin: nothing to push"
   fi
   if [ -d "${play}" ]; then say "  move the Play folder (${play}) to ${target} if its status is clean"; else say "  no Play folder at ${play}"; fi
+  if [ "${outside}" = 1 ]; then say "  remove this worktree (${here}) and ${branch}, build output and logs included"; fi
   exit 0
 fi
 
@@ -162,7 +174,36 @@ else
   say "no origin: nothing pushed"
 fi
 # 4 when the push failed, whatever Play's outcome; else Play's.
-finish() { if [ "${pushed}" = 0 ]; then exit 4; fi; exit "$1"; }
+finish() {
+  if [ "${pushed}" = 0 ]; then exit 4; fi
+  if [ "$1" = 0 ] && [ "${has_origin}" = 1 ] && [ "${outside}" = 1 ]; then remove_outside; fi
+  exit "$1"
+}
+
+# The worktree of a session outside Noon goes once its work is on origin's main.
+remove_outside() {
+  local other
+  if [ "$(git rev-parse HEAD)" != "${head}" ] || [ -n "$(git status --porcelain)" ]; then
+    say "kept ${here}: it changed while it landed; run this again"
+    return
+  fi
+  # Ignored files go with it: only what a build makes again.
+  other=$(git status --porcelain --ignored=matching | sed -n 's/^!! //p' |
+    grep -vE '(^|/)(build|target|\.build|\.swiftpm|DerivedData|node_modules|__pycache__|xcuserdata|\.DS_Store|[^/]*\.xcframework)/?"?$' || true)
+  if [ -n "${other}" ]; then
+    sed -n '1,10p' <<<"${other}"
+    say "kept ${here}: it holds ignored files that aren't build output (above); look at them, then: git worktree remove"
+    return
+  fi
+  cd "${main_dir}"
+  # Git refuses a locked worktree, and one with changes or untracked files.
+  if git worktree remove "${here}"; then
+    say "removed the worktree ${here}; go on in ${main_dir}"
+    git branch --quiet -d "${branch}" || say "${branch} was kept (above)"
+  else
+    say "kept ${here} (above)"
+  fi
+}
 
 if [ ! -d "${play}" ]; then
   say "no Play folder at ${play}: skipped"

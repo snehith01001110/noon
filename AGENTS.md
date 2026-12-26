@@ -141,7 +141,11 @@ and contact them only when needed.
   workspace, so work in another worktree leaves the token parked on the
   file it last touched inside and the map reads as a quiet agent (found
   November 6; since N10 the card and row say so). Worktrees in
-  `~/Developer` are for sessions started outside Noon. To land the task's
+  `~/Developer` are for sessions started outside Noon, which has no cleanup for
+  them: `scripts/land.sh`, run in one, removes it with its branch, build output
+  and logs once its work is on `main` (`--keep` if you go on in it). Remove one you
+  abandon or that never lands yourself (`git worktree remove`), and leave none behind
+  when the session ends (32 were, December 24–25). To land the task's
   branch, run `scripts/land.sh` in its workspace (OG4; `--dry-run` shows
   the plan): it refuses with the reason unless the branch contains `main`
   and origin's `main`, the main checkout (`~/Documents/atlas`) is clean and
