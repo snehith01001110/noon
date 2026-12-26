@@ -44,8 +44,8 @@ Noon's pairing still controls who can connect to a Mac.
   `check-relay.sh <hostname> <path/to/noon-phone-gateway>` for each public relay from
   GitHub's machines: HTTPS, then a connection as a token-free client. Three failures in
   a row fail that relay's job, so one failed relay is visible while the other still
-  serves phones, and GitHub emails the maintainer. GitHub stops scheduled workflows
-  after 60 days without a commit; it emails first.
+  serves phones, and GitHub emails the maintainer. Runs can start late, and GitHub
+  stops scheduled workflows after 60 days without activity in the repository.
 - Set the provider's own alerts on each host's outbound traffic, before the included
   transfer is used up.
 - The profile limits each client to 256 KiB/s sustained and a 1 MiB burst.
