@@ -65,7 +65,7 @@ Tests therefore materialize it **through Git objects**, as the fixture README's
 
 A normalization-sensitive disk image is the README's alternative, and SM04
 records its choice. Parser-unit tests over raw inventories, like
-`graph_config.rs`'s `family_identity_preserves_raw_parent_bytes_and_inventory_order`,
+`grouping.rs`'s `family_identity_preserves_raw_parent_bytes_and_inventory_order`,
 complement the case but do not replace it.
 
 **Consequence for SM04:** with this materialization the entries have no
@@ -88,7 +88,7 @@ out.
 ## Review (fresh)
 
 A fresh review re-derived every fact from `files.json` and
-`graph_config::discover`.
+`grouping::discover`.
 
 - **Confirmed (minor):** the README did not say how the case is materialized.
   It now says, as required: through Git objects, with the working-tree

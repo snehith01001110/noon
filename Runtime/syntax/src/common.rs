@@ -1,6 +1,5 @@
-//! EN1: what the parsers share with the map's analysis: the per-path
-//! observations a coverage report reads (`graph_coverage`), the graph's
-//! diagnostics and identities (`graph`).
+//! EN1: what the parsers share with the map's analysis: per-path
+//! observations, diagnostics and identities.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::Serialize;
 use sha2::{Digest, Sha256};

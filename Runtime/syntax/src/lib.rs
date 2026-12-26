@@ -1,5 +1,5 @@
 //! EN1: Atlas's source parsers and import resolvers, apart from the runtime so
-//! the map's analysis (`graph`, `graph_coverage`, the architecture adapters)
+//! the map's analysis (the architecture adapters)
 //! and the code graph's indexer share tested code with no cycle through
 //! them: what they need of each other is here (`common`, `paths`).
 pub mod common;

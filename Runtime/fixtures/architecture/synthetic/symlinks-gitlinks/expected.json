@@ -49,7 +49,7 @@
           "text": "# symlinks-gitlinks fixture"
         }
       ],
-      "note": "The root-level group (graph_config::discover names key . \"Project files\"). README.md and .gitmodules are regular root files, so it forms whether or not symlink and gitlink entries are passed to discover."
+      "note": "The root-level group (grouping::discover names key . \"Project files\"). README.md and .gitmodules are regular root files, so it forms whether or not symlink and gitlink entries are passed to discover."
     }
   ],
   "relations": [],

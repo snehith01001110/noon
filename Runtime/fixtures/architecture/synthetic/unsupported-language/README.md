@@ -58,7 +58,7 @@ The `contains` relation from the repository to the group.
 ## Review (fresh)
 
 A fresh review re-derived every fact from `files.json` and
-`graph_config::discover`.
+`grouping::discover`.
 
 - **Confirmed (minor):** completeness listed only some kinds and families. A
   Haskell-only repository with no adapter can prove nothing beyond the

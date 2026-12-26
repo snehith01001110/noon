@@ -14,9 +14,7 @@ use std::{
 };
 use tree_sitter::{Node, Parser};
 
-pub const PREVIOUS_SETTINGS: &str = "rust-v1/tree-sitter-rust-0.24.2/conventional-cargo/file-mod-qualified-use/path-crate-input/no-attrs-macros-build/1MiB-64KiB-32MiB/512-50000-16MiB/3s-100ms-200000/64-20000-2000000";
 pub const SETTINGS: &str = "rust-v2/tree-sitter-rust-0.24.2/semver-1.0.28/complete-ownership/supported-aliases/conventional-cargo/file-mod-qualified-use/path-crate-input/no-attrs-macros-build/1MiB-64KiB-32MiB/512-50000-16MiB/3s-100ms-200000/64-20000-2000000";
-pub const SCOPE: &str = "Rust static inputs: conventional explicit-edition Cargo crate roots, unconditional file modules, qualified crate/self/super use module prefixes and literal local Cargo dependency crate roots. Evidence retains module declarations and Cargo proof; trailing items, visibility and compiler/build success are unverified. Attributes/conditional configuration, macros, inline/nested imports, grouped/glob/unsupported identifiers, custom targets/build scripts/configuration, external/generated/ignored/ambiguous inputs remain omissions. Observed inventory cannot prove missing competing or generated files. No Cargo, rustc, repository program, build or fetch runs.";
 const RECORDS: usize = 50_000;
 /// LM3c review: file pairs one code graph extraction keeps (a Go import is a
 /// pair with each file of its package), sized so the indexer child stays well
@@ -500,7 +498,7 @@ pub struct Analyzer {
     /// A file's own parse time (100 ms; the code graph gives more, LM3c review).
     file_time: Duration,
     /// LM3c review: the code graph counts file pairs, not evidence bytes (None:
-    /// the project graph's budgets).
+    /// the strict mode's budgets).
     pair_budget: Option<usize>,
 }
 impl Analyzer {

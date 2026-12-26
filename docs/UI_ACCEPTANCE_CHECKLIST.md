@@ -292,6 +292,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   the button follows after the next reply. A pick in the menu afterwards
   wins. Other Command… opens the launch sheet with the instructions.
   There's no "Target areas" picker.
+- [ ] **Areas chosen for earlier tasks (#52, pending):** a task started with
+  "Requested areas" still shows them behind the scope icon in its status bar,
+  and one the map no longer has reads "not on the map now". New Task offers
+  the map's systems.
 - [ ] **Skills in the task box (SK3):** in a project with a committed
   `.claude/skills/<name>/SKILL.md`, type `/` in the composer with Claude Code:
   the project's and your own skills are listed above the field (the render:
@@ -501,7 +505,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     Tasks list's waiting tasks, the Explorer's Changes letters and listings,
     the Projects list's map status and systems, the selected task's Changes,
     Activity and Coordination, the map (tokens, tiles, status line), the
-    inspectors (project, system, file, area), Go to File (⌘P), Back, Fit and
+    inspectors (project, system, file), Go to File (⌘P), Back, Fit and
     Open Selected System in the menus, File → New Task enabled once a project
     exists, the Agents tab's running count;
   - the Rename dialog, Merge and its result, Workspace Cleanup, Remove

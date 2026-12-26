@@ -24,7 +24,7 @@ no connection string and no driver.
 | Ticket | Facts |
 | --- | --- |
 | SM06.0 | `repository` `database-folder`. |
-| SM06.0 | `source_group` `database`, contained by the repository. `graph_config::discover` gives it the directory fallback area key `database`, because the folder holds source files (`.py`, `.sql`). |
+| SM06.0 | `source_group` `database`, contained by the repository. `grouping::discover` gives it the directory fallback area key `database`, because the folder holds source files (`.py`, `.sql`). |
 
 - **Contexts:** none. The list is complete.
 - **Relations:** none apart from `contains`. Every other family except `imports`

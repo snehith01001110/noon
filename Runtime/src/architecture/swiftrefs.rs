@@ -1,6 +1,6 @@
 //! SM23: how the folders of one Swift module depend on each other. Inside a
 //! module, Swift has no imports between files; what ties a file to the code it
-//! uses are type references. The legacy graph's resolver (`swift_index`:
+//! uses are type references. Their resolver (`swift_index`:
 //! explicit nominal type annotations, inheritance and extensions, resolved only
 //! to a unique visible top-level declaration of a statically observed SwiftPM or
 //! Xcode target, synchronized folders included) runs in its architecture mode:
@@ -505,7 +505,7 @@ mod tests {
     #[test]
     fn references_between_modules_are_left_to_the_manifests() {
         // Two SwiftPM targets, App depending on Core: a type App uses from Core is
-        // resolved by the legacy graph, but the map keeps to one module.
+        // resolved by `swift_index`'s strict mode, but the map keeps to one module.
         let files: &[(&str, &str)] = &[
             (
                 "Package.swift",
@@ -521,15 +521,15 @@ mod tests {
         ];
         let out = declarations(&inventory(files), ROOMY, &known);
         assert!(out.relations.is_empty(), "{:?}", out.relations);
-        // The legacy graph's mode does link them, so the restriction is what
+        // The strict mode does link them, so the restriction is what
         // leaves the reference out.
-        let mut legacy = crate::swift_index::Analyzer::new(Instant::now() + Duration::from_secs(3));
+        let mut strict = crate::swift_index::Analyzer::new(Instant::now() + Duration::from_secs(3));
         let listed: BTreeMap<Vec<u8>, &'static str> = files
             .iter()
             .map(|(p, _)| (p.as_bytes().to_vec(), "regular"))
             .collect();
         for (path, text) in files {
-            let _ = legacy.observe(
+            let _ = strict.observe(
                 path.as_bytes(),
                 "regular",
                 Some(text.as_bytes()),
@@ -550,7 +550,7 @@ mod tests {
                 (p.as_bytes().to_vec(), area.to_owned())
             })
             .collect();
-        let analysis = legacy.finish("architecture", &listed, &membership);
+        let analysis = strict.finish("architecture", &listed, &membership);
         assert!(analysis
             .edges
             .iter()

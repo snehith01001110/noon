@@ -1,7 +1,7 @@
 //! Bounded syntax observations only. Never execute or load repository code.
 use crate::common::{hash_field, identity, Diagnostic};
 #[cfg(test)]
-use crate::paths as code_map;
+use crate::paths;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -20,9 +20,6 @@ const EVIDENCE_BYTES: usize = 32 * 1024 * 1024;
 const CACHE_BYTES: usize = 16 * 1024 * 1024;
 const CACHE_ENTRIES: usize = 256;
 pub const SETTINGS: &str = "web-v4/commonjs-format-in-resolver-v2/typescript-0.23.2/html-0.23.2/css-0.25.0/tree-sitter-0.26.3/javascript-0.25.0/relative-exact-v2/top-level-es/JS-line-terminators/1MiB-32MiB-50000/evidence-32MiB/parse-3s-100ms/nodes-200000/spec-4096/cache-v2";
-pub const PREVIOUS_COMMONJS_SETTINGS: &str = "web-v3/commonjs-top-level-exact-input-v1/typescript-0.23.2/html-0.23.2/css-0.25.0/tree-sitter-0.26.3/javascript-0.25.0/relative-exact-v2/top-level-es/JS-line-terminators/1MiB-32MiB-50000/evidence-32MiB/parse-3s-100ms/nodes-200000/spec-4096/cache-v2";
-pub const PREVIOUS_SETTINGS: &str = "web-v2/typescript-0.23.2/html-0.23.2/css-0.25.0/tree-sitter-0.26.3/javascript-0.25.0/relative-exact-v2/top-level-es/JS-line-terminators/1MiB-32MiB-50000/evidence-32MiB/parse-3s-100ms/nodes-200000/spec-4096/cache-v2";
-pub const SCOPE: &str = "Web syntax: JS/JSX/TS/TSX top-level literal ES imports/re-exports and explicit type imports; direct top-level literal require file inputs in .cjs/non-module .js with conservative file-wide loader-binding exclusions, exact inventoried file lookup and observed package-type proof; HTML script/styles/resources; CSS imports/URLs. Inventory-local exact files, TypeScript source substitution and explicit supported tsconfig/jsconfig paths/base URLs, local declared workspace package literal exports. Configuration provenance and resource suffixes are retained. Relative module query/fragment URLs and ?raw/?url asset imports are literal file inputs, not verified server/plugin output. JSON/JSONC inheritance, workspace and compiler options are bounded static subsets; unsupported/dynamic/conditional/external resolution remains explicit. No package managers, configuration code, manifests, scripts or builds run. Symlinks/gitlinks/ignored files are not followed. Source parsing is bounded to 1 MiB/file, 32 MiB/scan, 50,000 references, 3 seconds/adapter, 100 ms/file; observations are sequential, not atomic or compiler verification.";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Location {
@@ -51,7 +48,7 @@ pub struct Evidence {
     pub specifier_suffix: Option<String>,
     /// MS1: `likely` when the code graph's permissive mode matched it by name
     /// or module rather than proving it; absent (exact) otherwise, and always
-    /// in the map's and the legacy graph's modes.
+    /// in the map's mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confidence: Option<String>,
 }
@@ -363,7 +360,7 @@ impl Analyzer {
             .map(|path| {
                 (
                     path.clone(),
-                    identity("dir", project, &code_map::area_key(path)),
+                    identity("dir", project, &paths::area_key(path)),
                 )
             })
             .collect();

@@ -1116,10 +1116,9 @@ live touch only, with `WorkspaceModel.widen` (the camera and row width carry
 over; the map doesn't jump). The row and card say where it is
 (`TaskWhereText`), amber in a project's own folder.
 
-The older `project.graph` methods and their area configuration still exist
-for compatibility; the app reads them only on demand (the legacy area
-inspector, a task's requested areas, the new-task sheet's area picker when
-systems aren't shown). The legacy `project.map` is gone (P1.14a).
+The older area graph (`project.graph` and its area inspector) is gone (#52), as is
+the legacy `project.map` (P1.14a). Areas requested by earlier tasks are kept and
+shown in the task's status bar.
 
 **The code graph (map platform plan, Phase 1; LM1–LM3a so far).** One SQLite
 database per project, `architecture-v1/<project>/codegraph.sqlite3`
@@ -1416,13 +1415,13 @@ environment.
     moves without being read. A file that is read gets its language
     (`structure::code_language`) and line count.
   - Its edges (LM3b–LM3c, `codegraph/extract.rs`) come from the analyzers
-    the map and the project graph use: imports of JavaScript, TypeScript,
+    the map uses: imports of JavaScript, TypeScript,
     Python, Go and Rust files, and Swift's explicit type references. They
     are parsed in batches, cached by digest and runtime build, then
     resolved against the current files.
   - MS1: Swift runs in the code graph's own mode
-    (`swift_index::Analyzer::for_codegraph`); the systems map's and the
-    legacy graph's are unchanged. What the strict rules prove is `exact`
+    (`swift_index::Analyzer::for_codegraph`); the systems map's is
+    unchanged. What the strict rules prove is `exact`
     (the same edges as before, a test's invariant). It adds `likely` edges:
     - conditional compilation, macros, unknown attributes and parse errors
       no longer withhold a file or its module;

@@ -680,8 +680,8 @@ mod tests {
     }
 
     #[test]
-    fn a_path_deeper_than_the_legacy_limit_still_groups() {
-        // P0.12: past the legacy graph's depth limit (where it failed, and the
+    fn a_path_deeper_than_the_limit_still_groups() {
+        // P0.12: past the depth limit (where grouping once failed, and the
         // map showed no folder groups) folder groups stop 128 folders deep.
         let project = "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44";
         let deep = format!("{}x.rs", "a/".repeat(129));
@@ -792,13 +792,13 @@ mod tests {
     #[test]
     fn long_deep_paths_past_the_legacy_limits_stop_where_their_prefixes_fit() {
         // P0.12 review: prefixes are built and looked up per level, so their
-        // bytes grow with the square of depth. Past the legacy limits (here
+        // bytes grow with the square of depth. Past the older limits (here
         // 2,000 paths of about 10 KiB) the cap keeps them within budget.
         let list = deep_paths(2_000, 120, 80);
         let cap = crate::grouping::folder_depth_cap(&list).expect("a cap");
         assert_eq!(cap.reason, crate::grouping::CapReason::Depth);
         assert!(cap.depth > 10 && cap.depth < 110, "{cap:?}");
-        // Within the legacy limits the same shape isn't capped by work.
+        // Within the older limits the same shape isn't capped by work.
         assert_eq!(crate::grouping::folder_depth_cap(&list[..100]), None);
     }
 

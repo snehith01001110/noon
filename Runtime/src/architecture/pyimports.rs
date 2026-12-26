@@ -1,4 +1,4 @@
-//! SM22: the dependency lens for Python. The legacy graph's resolver
+//! SM22: the dependency lens for Python. Its resolver
 //! (`python_index`: static module-level imports to exact repository modules,
 //! nearest package boundary, Hatch and setuptools roots) runs in its
 //! architecture mode (no machine-speed time budgets). Each file belongs to its

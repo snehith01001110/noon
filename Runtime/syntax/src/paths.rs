@@ -1,5 +1,4 @@
-//! EN1: how a path names the area it belongs to, shared by the parsers and the
-//! runtime's code map (`code_map`).
+//! EN1: how a path names the area it belongs to, shared by the parsers.
 
 /// The area a path belongs to: its folder, or two folders deep under `src`,
 /// `packages` and the like.

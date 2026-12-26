@@ -3,7 +3,7 @@
 //! whether Noon indexes it (the code graph, the map's source counts, symbols).
 //!
 //! Sets that differ on purpose keep their own lists, each saying so: folder
-//! grouping (`graph_config::is_grouping_source`), the Dockerfile adapter's
+//! grouping (`grouping::is_grouping_source`), the Dockerfile adapter's
 //! text files, the web adapters' module resolution order, Supabase's
 //! scripts, the editor's highlighting.
 

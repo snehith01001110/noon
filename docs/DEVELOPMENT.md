@@ -327,10 +327,11 @@ Test notes:
 - Starting a test runtime sweeps dead `/tmp/atlas-{git,hooks,codex}-*`
   folders on the machine. Live ones are kept.
 
-`scripts/test_repository_coverage.py` generates 14 repository profiles plus
-edge cases (cyclic, malformed, non-regular, large) and checks the expectations
-declared in `scripts/repository_corpus.py`. Pass `--report-dir DIR` for a JSON
-and Markdown report. `scripts/measure_architecture.py` measures map time and
+`scripts/test_resolver_corpus.py` generates 14 repository profiles plus
+edge cases (cyclic, malformed, non-regular, large) and checks what the import
+resolvers find against `scripts/repository_corpus.py`. It and the
+`scripts/test_*_resolver.py` suites run the resolvers alone, through
+`Runtime/syntax/examples/resolve_folder.rs`, with no runtime. `scripts/measure_architecture.py` measures map time and
 memory on real repositories (see the [support matrix](MAP_SUPPORT_MATRIX.md)).
 
 `scripts/measure_map_coverage.py` (AM1) reports, for each repository in
@@ -463,8 +464,8 @@ Data lives in `~/Library/Application Support/dev.thenoonlight.atlas/`:
 - `agent-identities-v1.json`, `graph-layout-v1.json`, map geometry caches and
   the per-project architecture store.
 
-After each runtime handshake the app marks `workspaces`, `architecture-v1`,
-`architecture-geometry-v1` and `graph-cache-v1` excluded from Time Machine
+After each runtime handshake the app marks `workspaces`, `architecture-v1`
+and `architecture-geometry-v1` excluded from Time Machine
 (`DataFolderBackup`), creating a missing one with mode 0700. It never creates
 the data folder or marks through a link. `tmutil isexcluded <folder>` shows
 the result.

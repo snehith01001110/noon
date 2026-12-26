@@ -17,7 +17,6 @@ use tree_sitter::{Node, Parser};
 
 pub const SETTINGS: &str =
     "swift-grammar-0.7.3/explicit-type-v4/static-spm-pbx-v3/semantic-import-v2/1MiB-32MiB-50000/3s-100ms/nodes-200000";
-pub const SCOPE: &str = "Swift syntax: explicit nominal type annotations/inheritance/extensions, resolved only to a unique visible top-level declaration within a statically observed SwiftPM/Xcode target or an explicitly imported local SwiftPM dependency. Comments/strings, inferred calls, member resolution, macros, conditional references, nested/shadowed/ambiguous names and unknown target membership do not establish edges. Unparsed files block candidate names conservatively; unavailable source or generated-name scopes withhold target resolution. Syntax evidence is not compiler semantic verification. External SDK/package imports remain unresolved. Existing compiler indexes are opt-in; repository builds/scripts are never run automatically.";
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Module {
     pub key: String,
@@ -696,7 +695,7 @@ fn parse(
 }
 pub struct Analyzer {
     deadline: Instant,
-    /// Parse time per file: 100 ms for the legacy graph (SM23: generous for the map).
+    /// Parse time per file: 100 ms in the strict mode (SM23: generous for the map).
     file_time: Duration,
     /// SM23: resolve only to declarations in the referencing file's own module,
     /// never through an imported local package.

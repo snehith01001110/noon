@@ -13,9 +13,7 @@ use std::{
 };
 use tree_sitter::Parser;
 
-pub const PREVIOUS_SETTINGS: &str = "go-v1/tree-sitter-go-0.25.0/observed-local-package-members/literal-mod-work/no-replace-vendor-build-cgo/1MiB-64KiB-32MiB/512-50000-16MiB/3s-100ms-200000";
 pub const SETTINGS: &str = "go-v2/module-internal-build-tags-version-validation/tree-sitter-go-0.25.0/observed-local-package-members/literal-mod-work/no-replace-vendor-build-cgo/1MiB-64KiB-32MiB/512-50000-16MiB/3s-100ms-200000";
-pub const SCOPE: &str = "Go static package inputs: located literal imports to every observed regular source member of an unambiguous local package, within the nearest go.mod or explicit nearest go.work use membership. Evidence includes package declarations and module/workspace configuration. Tests, platform/build-conditioned files, cgo, replacements, exclusions, vendoring, ambiguous/invalid packages, external/standard-library and unavailable inputs remain omissions. Non-domain module prefixes other than example/test/fixture are withheld to avoid standard-library collisions. This is observed inventory structure, not compiled package membership, symbols or runtime/build success. Ignored files, GOENV/GOWORK overrides, overlays and generated inputs are not proven. No Go command, repository program, build or fetch runs.";
 const RECORDS: usize = 50_000;
 /// LM3c review: file pairs one code graph extraction keeps (a Go import is a
 /// pair with each file of its package), sized so the indexer child stays well
@@ -578,7 +576,7 @@ pub struct Analyzer {
     /// A file's own parse time (100 ms; the code graph gives more, LM3c review).
     file_time: Duration,
     /// LM3c review: the code graph counts file pairs, not evidence bytes (None:
-    /// the project graph's budgets).
+    /// the strict mode's budgets).
     pair_budget: Option<usize>,
     /// MS5: the code graph's mode (`for_codegraph`).
     permissive: bool,

@@ -5,7 +5,7 @@
 //! `setup.cfg` scope keeps every import so). Only code imports count (the
 //! map's `webimports::CODE` kinds); stylesheets and assets don't.
 //!
-//! LM3c: Go, Rust and Swift too, from the project graph's analyzers
+//! LM3c: Go, Rust and Swift too, from the shared analyzers
 //! (`go_index`, `rust_index`, `swift_index`).
 //! - Go: a literal import of a local package is an edge to each of that
 //!   package's source files.
@@ -41,6 +41,7 @@ use super::store::{Confidence, Edge, EdgeKind, FileStatus, Note, Store, Target};
 use crate::architecture::inventory::{self, Parents};
 use crate::architecture::webimports::CODE;
 use anyhow::Result;
+use atlas_syntax::common::identity;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
@@ -518,12 +519,7 @@ pub fn extract(
         .collect();
     let by_id: HashMap<String, Vec<u8>> = files
         .keys()
-        .map(|path| {
-            (
-                atlas_syntax::common::identity("file", PROJECT, path),
-                path.clone(),
-            )
-        })
+        .map(|path| (identity("file", PROJECT, path), path.clone()))
         .collect();
     let deadline = Instant::now() + DEADLINE;
     let mut analyzed: Vec<Vec<u8>> = Vec::new();
@@ -994,7 +990,7 @@ mod tests {
     #[test]
     fn go_keeps_every_pair_of_a_dense_module() {
         // 60 packages of 10 files, each importing 8 others: 48,000 file pairs,
-        // past the project graph's evidence budget (about 38,000; LM3c review).
+        // past the strict mode's evidence budget (about 38,000; LM3c review).
         let mut owned: Vec<(String, String)> = vec![(
             "go.mod".into(),
             "module example.com/app\n\ngo 1.22\n".into(),

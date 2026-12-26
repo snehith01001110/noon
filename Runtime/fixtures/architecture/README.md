@@ -204,7 +204,7 @@ Producers and oracles share these naming rules:
   `unresolved` is `scripted_build_unresolved`. `detail` is the redacted command.
 - **Setting:** the field or variable name, for example `DATABASE_URL`.
 - **Repository:** the corpus name. Source groups are named by their directory,
-  and the root-level group is `Project files`, as in `graph_config::discover`.
+  and the root-level group is `Project files`, as in `grouping::discover`.
   Source groups are not enumerated unless a case is about them.
 - **SwiftPM:** the package is the entity: a `library`, or an `application` when
   its products are all executables. Each target is a `component` under it.

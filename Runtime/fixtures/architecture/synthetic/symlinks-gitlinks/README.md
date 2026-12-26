@@ -48,7 +48,7 @@ The repository holds these entries:
   `(subject, code)`, so the oracle cannot tell the three `excluded_input` notes
   apart. A producer should emit one per entry, with `path` set to `vendor/sub`,
   `lib-link` and `external`. The code is the protocol's example `excluded_input`.
-  The legacy graph used `symlinks_not_followed` and
+  The area graph (gone, #52) used `symlinks_not_followed` and
   `submodule_contents_unavailable` diagnostics, which are not architecture codes.
 - **The citations are stand-ins.** Symlink and gitlink entries have no lines.
   The note cites `.gitmodules`, and the symlink facts cite the fixture's own
@@ -57,9 +57,9 @@ The repository holds these entries:
 
 ## Not enumerated
 
-- **A `vendor` source group** is neither required nor forbidden. The legacy
-  `project.graph` passes every inventory path, symlink and gitlink entries
-  included, to `graph_config::discover` (`graph.rs`). That gives a `dir:vendor`
+- **A `vendor` source group** is neither required nor forbidden. The area graph
+  (gone, #52) passed every inventory path, symlink and gitlink entries
+  included, to `grouping::discover`. That gave a `dir:vendor`
   area holding only the gitlink. SM06.0 carries legacy area IDs so that task
   scoping keeps working, which argues for keeping the group. Admitting only
   regular files to `discover` argues against it. SM06.0 must choose and then
@@ -69,7 +69,7 @@ The repository holds these entries:
 
 ## Review (fresh)
 
-A fresh review re-derived every fact from `files.json`, `graph_config::discover`
+A fresh review re-derived every fact from `files.json`, `grouping::discover`
 and the settled conventions.
 
 - **Confirmed (major):** the oracle forbade a `vendor` source group because

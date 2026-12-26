@@ -39,7 +39,7 @@
           "text": "-- Reference schema for a possible export format. Nothing executes it."
         }
       ],
-      "note": "Directory fallback group from graph_config::discover (area key `database`). Its legacy_area_key is `dir:` + the encoded key; the name is the directory."
+      "note": "Directory fallback group from grouping::discover (area key `database`). Its legacy_area_key is `dir:` + the encoded key; the name is the directory."
     }
   ],
   "relations": [],
