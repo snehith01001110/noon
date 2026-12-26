@@ -177,17 +177,17 @@ class InspectionShutdownTests(unittest.TestCase):
         finally:os.close(writer)
         self.client.call('hello')
         session,_=self.launch('while IFS= read -r line; do :; done');self.wait_state(session['id'],{'running'})
-        def holders():
-            result=subprocess.run(['lsof','-nP','-a','-d',str(writer),'-c','atlas-run','-Fp'],capture_output=True,text=True)
-            return {int(line[1:]) for line in result.stdout.split() if line.startswith('p')}
+        def holds(pid):
+            if os.path.isdir('/proc/self/fd'):return os.path.lexists(f'/proc/{pid}/fd/{writer}')
+            return bool(subprocess.run(['lsof','-nP','-a','-p',str(pid),'-d',str(writer),'-Ff'],capture_output=True).stdout)
         def children():
             rows=[r.split(None,2) for r in subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()]
             return {r[2].rsplit('atlas-runtime ',1)[1].split()[0]:int(r[0]) for r in rows if r[1]==str(self.client.process.pid) and 'atlas-runtime ' in r[2]}
         deadline=time.monotonic()+20
         while not {'index','supervise'}<=set(found:=children()) and time.monotonic()<deadline:time.sleep(.05)
         self.assertLessEqual({'index','supervise'},set(found))
-        self.assertIn(self.client.process.pid,holders())
-        self.assertFalse(holders()&set(found.values()),found)
+        self.assertTrue(holds(self.client.process.pid))
+        self.assertEqual([name for name,pid in found.items() if holds(pid)],[])
 
     def test_shutdown_reaps_diagnostics_with_a_live_session(self):
         session,_=self.launch('printf "LIVE_SHUTDOWN_PID=%s\\n" "$$"; while IFS= read -r line; do printf "LIVE_REPLY=%s\\n" "$line"; done')
