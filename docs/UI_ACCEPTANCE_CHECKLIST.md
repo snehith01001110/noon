@@ -863,6 +863,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     Close Other Tabs) close tabs. File → Save and Save All show but stay
     disabled; Close All (⌥⌘W) closes the window. ⌘[ is still the map's
     Back; ⇧⌘W still hides the details.
+  - Drag a tab (#238, pending): it comes to the front and follows the pointer, the
+    others slide to make room, and it lands where it is let go without a jump; it can't go
+    over Map, and Map can't be dragged. With 20 tabs, dragged to the bar's edge it scrolls on.
+    Split, a tab open in both editors moves only in the one dragged in. Quit and reopen: the
+    same order. A click, the × and a middle click work as before.
   - ⌘F in a focused file opens its find bar; elsewhere Find in Workspace….
   - Two `index.ts` files show their folders (…/app, …/lib); the tooltip
     names the path and the task (agent) or project.
@@ -881,17 +886,22 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Folders open on click and with → / ←; ↑ / ↓ move the selection between
     rows (across sections) without opening anything; Return opens the file
     or toggles the folder. A file click opens its tab (WB1) and marks the
-    row; View File and other links mark it without opening folders. Changed files show their `git status`
+    row. Changed files show their `git status`
     letters in the Changes colors; the filter narrows the loaded names; each
     section's ⋯ has Show Ignored Files (ignored files dimmed), Refresh and
     Collapse All; right-click a row for Open, Reveal in Finder and Copy
     Path. A new file an agent writes appears within about 5 seconds, with
     the details pane hidden too.
+  - It follows the file in front (#239, pending): with the Explorer showing, open a file from
+    Go to File, Search or the map, and go between tabs: the section and folders open, one row in
+    the whole list is highlighted, and the list moves only when the row was out of sight (a click
+    in the list never moves it). On another sidebar tab nothing switches; back on the Explorer,
+    the file in front shows. A folder you close stays closed until another file comes to the front.
   - Opening a seventh section says Noon shows up to six at once.
   - 200, 256 and 400 pt sidebars, a 720 pt tall window, many sections:
     nothing overflows the sidebar; the list scrolls; long names truncate.
-  - Quit and reopen: the folders you opened come back (not the ones a
-    Reveal opened).
+  - Quit and reopen: the folders you opened come back (not the ones opened to
+    show a file, but those above the file in front).
   - With many folders open in several sections, Changes and an open file
     still update every ~3 seconds; folders scrolled out of view update
     when they come back.

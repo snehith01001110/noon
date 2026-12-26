@@ -453,13 +453,13 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
               "a running task's closed section was listed")
     try check(files.snapshot(.project("p")).listings[""] != nil && files.snapshot(.session("s0")).listings.isEmpty,
               "the project's listing wasn't kept under its root")
-    workspace.showFile(projectID: "p", path: Array("src/a.txt".utf8)); try await idle(coordinator.queue)
+    workspace.setNavigatorTab(.agents); workspace.showFile(projectID: "p", path: Array("src/a.txt".utf8)); try await idle(coordinator.queue)
     keys = await loader.stats()
     try check(keys.contains(.file(root: .project("p"), fileID: id("src/a.txt")))
-              && !keys.contains(.fileList(root: .project("p"), dirID: id("src"), includeIgnored: false)), "showFile didn't read the file, or listed its folder")
-    workspace.revealInExplorer(root: .project("p"), path: Array("src/a.txt".utf8)); try await idle(coordinator.queue)
+              && !keys.contains(.fileList(root: .project("p"), dirID: id("src"), includeIgnored: false)), "showFile didn't read the file, or listed its folder with the Explorer hidden")
+    workspace.setNavigatorTab(.explorer); try await idle(coordinator.queue)
     keys = await loader.stats()
-    try check(keys.contains(.fileList(root: .project("p"), dirID: id("src"), includeIgnored: false)), "Reveal in Explorer didn't list the file's folder")
+    try check(keys.contains(.fileList(root: .project("p"), dirID: id("src"), includeIgnored: false)), "the Explorer, back, didn't list the folder of the file in front")
     workspace.update(projectIDs: [], sessions: sessions); coordinator.update(projectIDs: [], sessions: sessions)
     try check(files.snapshots[.project("p")] == nil && !coordinator.listedFilesRoots.contains(.project("p")),
               "a removed project's Files data stayed")
@@ -468,7 +468,7 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
 
 /// `showFile` opens the file in a document tab in the center and activates it (WB1),
 /// keeps the selection and the inspector's tab, marks the file in that root's Explorer
-/// section (WB2: no folders expanded, the sidebar's tab unchanged), gives
+/// section (hidden: no folders expanded, the sidebar's tab unchanged), gives
 /// the center back from Focus Details, and does nothing for a bad path.
 @MainActor private func showFileLinks() throws {
     let workspace = WorkspaceModel()
@@ -481,7 +481,7 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     try check(workspace.state.selection == .session("s0") && workspace.state.detailTabBySessionID["s0"] == .changes,
               "showFile changed the selection or the inspector's tab")
     try check(workspace.state.selectedPath(.session("s0")) == id("src/deep/a.txt"), "showFile didn't mark the file in the Explorer")
-    try check(workspace.workbench.expandedDirs(.session("s0")).isEmpty, "showFile expanded folders (only Reveal in Explorer does)")
+    try check(workspace.workbench.expandedDirs(.session("s0")).isEmpty, "showFile expanded folders of an Explorer that doesn't show")
     try check(workspace.panes.preferences.navigatorTab == .projects, "showFile switched the sidebar's tab")
     workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
     let projectFile = WorkbenchDocument.file(.project("p"), fileID: id("lib/b.swift"))

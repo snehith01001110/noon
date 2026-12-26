@@ -84,14 +84,18 @@ struct ExplorerView: View {
     let sections: [ExplorerSectionItem]
     let showsIgnored: Bool
     /// A Reveal in Explorer not yet scrolled to: a file's row (or, without a file, its
-    /// section's header), with a serial so the same target scrolls again.
-    let reveal: (serial: Int, root: FilesRoot, fileID: String?)?
+    /// section's header), with a serial so the same target scrolls again; or the file in
+    /// front, followed.
+    let reveal: WorkspaceModel.ExplorerReveal?
     let actions: ExplorerActions
     /// The reveal was taken (so showing the Explorer again doesn't scroll back to it).
     var revealHandled: (Int) -> Void = { _ in }
     @State private var filter = ""
     @State private var cursor: (root: FilesRoot, id: String)?
-    @State private var pendingReveal: (root: FilesRoot, fileID: String?)?
+    @State private var pendingReveal: WorkspaceModel.ExplorerReveal?
+    /// The rows on screen: a followed file among them doesn't move the list to the middle.
+    @State private var shownRows = ShownRows()
+    private final class ShownRows { var ids: Set<String> = [] }
     @FocusState private var focused: Bool
 
     /// Every open section's rows, in order: what the arrow keys walk.
@@ -110,6 +114,8 @@ struct ExplorerView: View {
     static func revealOutcome(_ sections: [ExplorerSectionItem], filter: String, root: FilesRoot, fileID: String?) -> RevealOutcome {
         guard let section = sections.first(where: { $0.root == root }) else { return .missing }
         guard let fileID else { return .present(ExplorerSectionItem.headerID(root)) }
+        // At launch the task service can still be on its way.
+        if section.open, section.state == .unavailable { return .waiting }
         guard section.open, section.state == .tree else { return .missing }
         let rows = FileTreeView<EmptyView>.rows(section.files, expanded: section.expanded, filter: filter, statuses: section.statuses)
         if rows.contains(where: { $0.id == fileID }) { return .present(FileTreeView<EmptyView>.rowID(root, fileID)) }
@@ -158,7 +164,7 @@ struct ExplorerView: View {
                 .onChange(of: reveal?.serial, initial: true) { _, _ in
                     guard let reveal else { return }
                     revealHandled(reveal.serial)
-                    pendingReveal = (reveal.root, reveal.fileID)
+                    pendingReveal = reveal
                     settleReveal(pendingOutcome, proxy)
                 }
                 // The revealed row appears once its folders are listed, or never.
@@ -174,8 +180,11 @@ struct ExplorerView: View {
         case .waiting: return
         case .missing: pendingReveal = nil
         case .present(let target):
+            // The arrow keys go on from the row shown.
+            if let pendingReveal, let id = pendingReveal.fileID { cursor = (pendingReveal.root, id) }
+            let inSight = pendingReveal?.follows == true && shownRows.ids.contains(target)
             pendingReveal = nil
-            withAnimation(nil) { proxy.scrollTo(target, anchor: .center) }
+            withAnimation(nil) { proxy.scrollTo(target, anchor: inSight ? nil : .center) }
         }
     }
 
@@ -225,7 +234,11 @@ struct ExplorerView: View {
                          cursor: cursor?.root == section.root && focused ? cursor?.id : nil,
                          onOpen: { entry in cursor = (section.root, entry.id); actions.open(section.root, entry) },
                          onToggle: { row in toggle(section.root, row) },
-                         onShown: { id, shown in actions.rowShown(section.root, id, shown) }) { entry in
+                         onShown: { id, shown in
+                             let row = FileTreeView<EmptyView>.rowID(section.root, id)
+                             if shown { shownRows.ids.insert(row) } else { shownRows.ids.remove(row) }
+                             actions.rowShown(section.root, id, shown)
+                         }) { entry in
                 if !entry.isDirectory { Button("Open") { actions.open(section.root, entry) } }
                 if actions.canRevealInFinder(section.root) { Button("Reveal in Finder") { actions.revealInFinder(section.root, entry) } }
                 if let open = actions.openInTerminal { Button("Open in Terminal") { open(section.root, entry) } }

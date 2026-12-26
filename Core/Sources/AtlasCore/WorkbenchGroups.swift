@@ -136,6 +136,12 @@ extension WorkbenchState {
         guard let index = index(of: focusedID), let at = groups[index].documents.firstIndex(of: active) else { return }
         groups[index].move(active, to: at + offset)
     }
+    /// A tab dragged along a group's bar: to a place among its tabs (0 is the first, just
+    /// after the map where that is).
+    public mutating func moveTab(_ document: WorkbenchDocument, toPlace place: Int, in group: Int) {
+        guard let index = index(of: group) else { return }
+        groups[index].move(document, to: groups[index].firstTab + max(0, place))
+    }
     public func canMoveToGroup(by offset: Int) -> Bool {
         guard active.isTab, let index = index(of: focusedID) else { return false }
         return groups.indices.contains(index + offset) || (groups.count < Self.maximumGroups && groups[index].documents.count > 1)
@@ -200,6 +206,33 @@ extension WorkbenchState {
         focusedID = target
         focusOrder = restored.indices.filter { $0 != target } + [target]
         isStacked = layout.stacked
+    }
+}
+
+/// Where a tab dragged along its bar is, by the tabs' widths in their order, in points.
+public enum TabDragging {
+    /// How far it goes: the bar's ends hold it, so it never covers the map.
+    public static func held(_ widths: [Double], from: Int, by distance: Double) -> Double {
+        guard widths.indices.contains(from), distance.isFinite else { return 0 }
+        return min(widths[(from + 1)...].reduce(0, +), max(-widths[..<from].reduce(0, +), distance))
+    }
+    /// The place it would land in: past each tab whose middle its leading edge went over.
+    public static func place(_ widths: [Double], from: Int, by distance: Double) -> Int {
+        guard widths.indices.contains(from), distance.isFinite else { return from }
+        var place = from, passed = 0.0
+        let step = distance < 0 ? -1 : 1
+        while widths.indices.contains(place + step), abs(distance) > passed + widths[place + step] / 2 {
+            place += step
+            passed += widths[place]
+        }
+        return place
+    }
+    /// How far another tab goes to make room for it.
+    public static func shift(_ index: Int, widths: [Double], from: Int, to place: Int) -> Double {
+        guard widths.indices.contains(from) else { return 0 }
+        if from < index, index <= place { return -widths[from] }
+        if place <= index, index < from { return widths[from] }
+        return 0
     }
 }
 

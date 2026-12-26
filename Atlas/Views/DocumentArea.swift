@@ -23,7 +23,8 @@ struct DocumentTabItem: Identifiable, Equatable {
 /// The tab bar: Map (not closable) on the left, outside the scrolling part, then the
 /// files in order. A file tab shows its name (and, when another open file has the same
 /// name, the folders that tell them apart), closes from its × (shown on hover and on
-/// the active tab), a middle click or its menu. One fixed height; many tabs scroll.
+/// the active tab), a middle click or its menu, and is dragged to another place; Map stays
+/// first. One fixed height; many tabs scroll.
 struct DocumentTabBar: View {
     static let height: CGFloat = 35
     /// KB7: the group with the map has its tab; the line over the active tab is bright in the
@@ -42,6 +43,34 @@ struct DocumentTabBar: View {
     var revealInFinder: (WorkbenchDocument) -> (() -> Void)? = { _ in nil }
     /// KB7: shows a tab beside its group too: what the menu says, and does; nil without room.
     var split: (title: String, action: (WorkbenchDocument) -> Void)? = nil
+    /// Puts a tab in another place among the tabs (0 is the first after Map); nil: they stay.
+    var move: ((WorkbenchDocument, Int) -> Void)? = nil
+
+    /// The tab being dragged and how far. Gone when the drag ends or is cancelled.
+    private struct TabDrag: Equatable { let document: WorkbenchDocument; let distance: Double }
+    @GestureState private var drag: TabDrag?
+    /// Each tab's width with its line, as laid out. Not published: read while a tab is dragged.
+    private final class Widths { var of: [WorkbenchDocument: Double] = [:] }
+    @State private var widths = Widths()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The widths in order, and from where to where a tab goes when dragged this far.
+    private func course(_ drag: TabDrag) -> (widths: [Double], from: Int, place: Int, distance: Double)? {
+        guard let from = tabs.firstIndex(where: { $0.document == drag.document }) else { return nil }
+        let widths = tabs.map { widths.of[$0.document] ?? 0 }
+        let distance = TabDragging.held(widths, from: from, by: drag.distance)
+        return (widths, from, TabDragging.place(widths, from: from, by: distance), distance)
+    }
+    private static let strip = "tabs"
+    /// Measured along the strip, so scrolling it under the pointer carries the tab along.
+    private func dragging(_ document: WorkbenchDocument) -> some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .named(Self.strip))
+            .updating($drag) { value, state, _ in state = TabDrag(document: document, distance: value.translation.width) }
+            .onEnded { value in
+                guard let course = course(TabDrag(document: document, distance: value.translation.width)), course.place != course.from else { return }
+                move?(document, course.place)
+            }
+    }
 
     var body: some View {
         HStack(spacing: AtlasTheme.Space.zero) {
@@ -51,18 +80,41 @@ struct DocumentTabBar: View {
             }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
+                    let moving = drag.flatMap(course)
                     HStack(spacing: AtlasTheme.Space.zero) {
-                        ForEach(tabs) { tab in
-                            DocumentTabView(tab: tab, active: tab.document == active, line: activeLine, activate: { activate(tab.document) },
-                                            close: { close(tab.document) }, closeOthers: { closeOthers(tab.document) },
-                                            hasOthers: tabs.count > 1,
-                                            reveal: tab.document.root?.isReadOnly == true ? nil : reveal.map { reveal in { reveal(tab.document) } },
-                                            copyPath: copyPath(tab.document), revealInFinder: revealInFinder(tab.document),
-                                            split: split.map { split in (split.title, { split.action(tab.document) }) })
-                                .id(tab.document)
-                            Rectangle().fill(AtlasTheme.line).frame(width: 1)
+                        ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                            let isDragged = moving?.from == index
+                            let offset = moving.map { isDragged ? $0.distance : TabDragging.shift(index, widths: $0.widths, from: $0.from, to: $0.place) } ?? 0
+                            HStack(spacing: AtlasTheme.Space.zero) {
+                                DocumentTabView(tab: tab, active: tab.document == active, line: activeLine, activate: { activate(tab.document) },
+                                                close: { close(tab.document) }, closeOthers: { closeOthers(tab.document) },
+                                                hasOthers: tabs.count > 1,
+                                                reveal: tab.document.root?.isReadOnly == true ? nil : reveal.map { reveal in { reveal(tab.document) } },
+                                                copyPath: copyPath(tab.document), revealInFinder: revealInFinder(tab.document),
+                                                split: split.map { split in (split.title, { split.action(tab.document) }) },
+                                                moveLeft: index > 0 ? move.map { move in { move(tab.document, index - 1) } } : nil,
+                                                moveRight: index + 1 < tabs.count ? move.map { move in { move(tab.document, index + 1) } } : nil)
+                                Rectangle().fill(AtlasTheme.line).frame(width: 1)
+                            }
+                            .background(isDragged ? AtlasTheme.sidebar : Color.clear)
+                            .offset(x: offset)
+                            // The others make room; let go, everything is in its place at once.
+                            .animation(drag == nil || isDragged || reduceMotion ? nil : .easeOut(duration: 0.12), value: offset)
+                            .highPriorityGesture(dragging(tab.document), including: move == nil ? .subviews : .all)
+                            .onGeometryChange(for: Double.self) { $0.size.width } action: { widths.of[tab.document] = $0 }
+                            .zIndex(isDragged ? 1 : 0)
+                            .id(tab.document)
                         }
                     }
+                    .coordinateSpace(.named(Self.strip))
+                }
+                // A tab taken comes to the front, as a click does; the strip shows the tab
+                // after the place it is over, so one drag can cross a bar that scrolls.
+                .onChange(of: drag?.document) { _, document in if let document, document != active { activate(document) } }
+                .onChange(of: drag.flatMap(course)?.place) { before, place in
+                    guard let place, let before, place != before else { return }
+                    let next = min(max(0, place + (place > before ? 1 : -1)), tabs.count - 1)
+                    withAnimation(nil) { proxy.scrollTo(tabs[next].document) }
                 }
                 .onChange(of: active, initial: true) { _, active in
                     guard active.isTab else { return }
@@ -117,6 +169,9 @@ private struct DocumentTabView: View {
     let copyPath: (() -> Void)?
     let revealInFinder: (() -> Void)?
     let split: (title: String, action: () -> Void)?
+    /// For VoiceOver, which can't drag it.
+    let moveLeft: (() -> Void)?
+    let moveRight: (() -> Void)?
     @State private var hovered = false
 
     var body: some View {
@@ -143,6 +198,10 @@ private struct DocumentTabView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(tab.title.qualifier.map { "\(tab.title.name), \($0)" } ?? tab.title.name)
             .accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityActions {
+                if let moveLeft { Button("Move Left", action: moveLeft) }
+                if let moveRight { Button("Move Right", action: moveRight) }
+            }
             Button(action: close) {
                 Image(systemName: tab.dirty && !hovered ? "circle.fill" : "xmark")
                     .font(.system(size: tab.dirty && !hovered ? 7 : 9, weight: .bold))

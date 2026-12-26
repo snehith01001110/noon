@@ -152,9 +152,7 @@ struct ExplorerRail: View {
                                        expanded: workspace.workbench.expandedDirs(root), selected: workspace.state.selectedPath(root),
                                        statuses: statuses)
         }
-        let reveal = workspace.explorerReveal.flatMap { reveal -> (serial: Int, root: FilesRoot, fileID: String?)? in
-            reveal.serial > workspace.handledExplorerReveal ? (reveal.serial, reveal.root, reveal.fileID) : nil
-        }
+        let reveal = workspace.explorerReveal.flatMap { $0.serial > workspace.handledExplorerReveal ? $0 : nil }
         return ExplorerView(sections: sections, showsIgnored: store.workspaceFiles.showsIgnored, reveal: reveal, actions: ExplorerActions(
             setOpen: { workspace.setExplorerSectionOpen($0, open: $1) },
             setExpanded: { root, dir, expanded in workspace.setDirectoryExpanded(dir, expanded: expanded, root: root) },

@@ -43,7 +43,8 @@ struct WorkbenchDocumentArea: View {
                                    store.isLocalRoot(root) ? { FileActions.reveal(url, root: root, store: store) } : nil
                                }
                            }, split: state.groups.count < WorkbenchState.maximumGroups
-                               ? (state.isStacked ? "Split Down" : "Split Right", { workbench.split($0, from: group.id) }) : nil)
+                               ? (state.isStacked ? "Split Down" : "Split Right", { workbench.split($0, from: group.id) }) : nil,
+                           move: { workbench.moveTab($0, toPlace: $1, in: group.id) })
             DocumentDeck(active: group.active, hasMap: group.hasMap) { hidden in
                 // SP3: the map holds its size, camera and scene while the panes resize.
                 WorkspaceCanvasView(collapsed: $collapsed, hidden: hidden).modifier(PaneResizeHold())

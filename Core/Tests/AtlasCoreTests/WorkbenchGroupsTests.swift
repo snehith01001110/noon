@@ -194,3 +194,46 @@ private func holds(_ state: WorkbenchState) -> Bool {
     try storage.save(state([a], active: a))
     #expect(!FileManager.default.fileExists(atPath: groups.path))
 }
+
+@Test func aDraggedTabLandsInItsGroupAndNeverBeforeTheMap() throws {
+    var tabs = state([a, b, c], active: b)
+    tabs.moveTab(a, toPlace: 2, in: 0)
+    #expect(shown(tabs) == "[map b* c a]" && holds(tabs))
+    tabs.moveTab(a, toPlace: 0, in: 0)
+    #expect(shown(tabs) == "[map a b* c]")
+    tabs.moveTab(c, toPlace: -5, in: 0); tabs.moveTab(a, toPlace: 99, in: 0)
+    #expect(shown(tabs) == "[map c b* a]" && holds(tabs))
+    // The map stays, whatever is asked; so does a tab that group doesn't have.
+    let before = tabs
+    tabs.moveTab(.map, toPlace: 2, in: 0); tabs.moveTab(d, toPlace: 0, in: 0); tabs.moveTab(a, toPlace: 0, in: 7)
+    #expect(tabs == before)
+    // A file in two groups moves only in the one it was dragged in, focused or not.
+    tabs.split(); tabs.open(a)
+    #expect(shown(tabs) == "map c b* a | [b a*]")
+    tabs.moveTab(a, toPlace: 0, in: tabs.focusedID)
+    #expect(shown(tabs) == "map c b* a | [a* b]")
+    tabs.moveTab(a, toPlace: 0, in: 0)
+    #expect(shown(tabs) == "map a c b* | [a* b]" && holds(tabs))
+    // The order is there after a quit.
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dragged-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let storage = WorkbenchStorage(dataDirectory: folder)
+    try storage.save(tabs)
+    #expect(try shown(storage.load()) == shown(tabs))
+}
+
+@Test func whereADraggedTabIs() {
+    let widths = [100.0, 80, 200, 120]
+    func place(_ from: Int, _ distance: Double) -> Int { TabDragging.place(widths, from: from, by: distance) }
+    // Past the middle of a neighbour, not before.
+    #expect(place(0, 40) == 0 && place(0, 41) == 1 && place(0, 180) == 1 && place(0, 181) == 2 && place(0, 341) == 3 && place(0, 9_000) == 3)
+    #expect(place(3, -100) == 3 && place(3, -101) == 2 && place(3, -241) == 1 && place(3, -9_000) == 0)
+    #expect(place(1, 0) == 1 && place(9, 50) == 9 && place(1, .nan) == 1 && TabDragging.place([], from: 0, by: 5) == 0)
+    // The ends hold it.
+    #expect(TabDragging.held(widths, from: 1, by: -500) == -100 && TabDragging.held(widths, from: 1, by: 500) == 320 && TabDragging.held(widths, from: 1, by: -30) == -30)
+    #expect(TabDragging.held(widths, from: 9, by: 5) == 0 && TabDragging.held(widths, from: 0, by: .infinity) == 0)
+    // The ones it passed make room of its width, and with it they fill the bar as before.
+    #expect((0..<4).map { TabDragging.shift($0, widths: widths, from: 0, to: 2) } == [0, -100, -100, 0])
+    #expect((0..<4).map { TabDragging.shift($0, widths: widths, from: 3, to: 1) } == [0, 120, 120, 0])
+    #expect((0..<4).allSatisfy { TabDragging.shift($0, widths: widths, from: 2, to: 2) == 0 })
+}

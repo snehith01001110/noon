@@ -92,7 +92,7 @@ final class WorkspaceModel: ObservableObject {
 
     init() {
         workbench = WorkbenchModel(saves: saves)
-        workbench.onChange = { [weak self] in self?.onPresentationChange?() }
+        workbench.onChange = { [weak self] in self?.followActiveFile(); self?.onPresentationChange?() }
     }
 
     /// `reads`: the files already read off the main thread (SP6); nil reads them here.
@@ -208,17 +208,21 @@ final class WorkspaceModel: ObservableObject {
     /// scope, an ended task that isn't selected), until another reveal.
     @Published private(set) var explorerRevealed: FilesRoot?
     /// The last Reveal in Explorer: the Explorer scrolls to its row (or its section).
-    struct ExplorerReveal: Equatable { let serial: Int; let root: FilesRoot; let fileID: String? }
+    /// `follows`: it is the file in front's, scrolled to only when it is out of sight.
+    struct ExplorerReveal: Equatable { let serial: Int; let root: FilesRoot; let fileID: String?; var follows = false }
     @Published private(set) var explorerReveal: ExplorerReveal?
     /// The last reveal the Explorer scrolled to, so showing it again doesn't repeat it.
     var handledExplorerReveal = 0
+    /// The file in front the Explorer last showed; nil while it doesn't show.
+    private var followedFile: FilesKey?
 
     func setCleanedWorkspaces(_ ids: Set<String>) { if cleanedWorkspaces != ids { cleanedWorkspaces = ids; onPresentationChange?() } }
     /// The Explorer shows: the sidebar is visible on its Explorer tab.
     var explorerVisible: Bool { navigatorShown && panes.preferences.navigatorTab == .explorer }
-    var explorerSections: [ExplorerRoot] {
+    var explorerSections: [ExplorerRoot] { explorerSections(revealed: explorerRevealed) }
+    private func explorerSections(revealed: FilesRoot?) -> [ExplorerRoot] {
         ExplorerSections.roots(scope: state.canvasScope, projectIDs: projectOrder, sessions: sessions,
-                               selectedSessionID: state.selection.sessionID, revealed: explorerRevealed, cleaned: cleanedWorkspaces,
+                               selectedSessionID: state.selection.sessionID, revealed: revealed, cleaned: cleanedWorkspaces,
                                copies: taskCopies)
     }
     func isExplorerSectionOpen(_ section: ExplorerRoot) -> Bool { ExplorerSections.isOpen(section, overrides: explorerOverrides) }
@@ -234,9 +238,31 @@ final class WorkspaceModel: ObservableObject {
     /// when more than six would be open), expands the folders above the file, selects it
     /// and scrolls to it. Without a file, to the section itself (⌘3).
     func revealInExplorer(root: FilesRoot, fileID: String? = nil) {
-        guard !root.isReadOnly else { return } // outside every project: no section (TL2)
-        if !explorerSections.contains(where: { $0.root == root }) { explorerRevealed = root }
-        guard explorerSections.contains(where: { $0.root == root }) else { return }
+        guard openExplorerSection(root) else { return }
+        // What was asked for shows, not the file in front.
+        followedFile = workbench.activeFile
+        panes.showNavigator(narrow: navigatorNarrow, hasSelection: hasDetailContent); panes.preferences.navigatorTab = .explorer
+        persistPresentation()
+        showInExplorer(root: root, fileID: fileID, follows: false)
+    }
+    /// While the Explorer shows, it shows the file in front: each time another one comes to
+    /// the front, and when the Explorer comes back. Never brings the Explorer up itself.
+    private func followActiveFile() {
+        guard explorerVisible, let key = workbench.activeFile else { followedFile = nil; return }
+        // A root not listed (yet: at launch the projects come later) is asked for again.
+        guard key != followedFile, openExplorerSection(key.root) else { return }
+        followedFile = key
+        // Its section stays with it, also once its task ends or another one is selected.
+        if explorerRevealed != key.root { explorerRevealed = key.root }
+        showInExplorer(root: key.root, fileID: key.id, follows: true)
+    }
+    /// Opens a root's section, within the ones read. False when it can't be listed.
+    private func openExplorerSection(_ root: FilesRoot) -> Bool {
+        guard !root.isReadOnly else { return false } // outside every project: no section (TL2)
+        if !explorerSections.contains(where: { $0.root == root }) {
+            guard explorerSections(revealed: root).contains(where: { $0.root == root }) else { return false }
+            explorerRevealed = root
+        }
         var overrides = explorerOverrides
         overrides[root] = true
         // Make room among the sections read: close open ones below it, last first.
@@ -245,13 +271,14 @@ final class WorkspaceModel: ObservableObject {
             if ExplorerSections.isOpen(section, overrides: overrides) { overrides[section.root] = false }
         }
         if overrides != explorerOverrides { explorerOverrides = overrides }
-        panes.showNavigator(narrow: navigatorNarrow, hasSelection: hasDetailContent); panes.preferences.navigatorTab = .explorer
-        persistPresentation()
+        return true
+    }
+    private func showInExplorer(root: FilesRoot, fileID: String?, follows: Bool) {
         if let fileID, FilesNavigation.rawPath(fileID: fileID) != nil {
             workbench.expandParents(of: fileID, root: root)
             state.setSelectedPath(fileID, root: root)
         }
-        explorerReveal = ExplorerReveal(serial: (explorerReveal?.serial ?? 0) &+ 1, root: root, fileID: fileID)
+        explorerReveal = ExplorerReveal(serial: (explorerReveal?.serial ?? 0) &+ 1, root: root, fileID: fileID, follows: follows)
         onPresentationChange?()
     }
     func revealInExplorer(root: FilesRoot, path: [UInt8]) {
@@ -323,7 +350,7 @@ final class WorkspaceModel: ObservableObject {
     func hideDetails() { panes.hideDetails(); persistPresentation() }
     func toggleDetails() { panes.toggleDetails(hasSelection: hasDetailContent); persistPresentation() }
     /// Showing or hiding the sidebar starts or stops the Explorer's reads.
-    func toggleNavigator() { panes.toggleNavigator(narrow: navigatorNarrow, hasSelection: hasDetailContent); persistPresentation(); onPresentationChange?() }
+    func toggleNavigator() { panes.toggleNavigator(narrow: navigatorNarrow, hasSelection: hasDetailContent); persistPresentation(); followActiveFile(); onPresentationChange?() }
     /// PL18: the window is narrow for the three panes (`PaneLayout.narrow`, set by the
     /// window): showing the sidebar then hides the details, or it wouldn't show.
     var navigatorNarrow = false
@@ -342,10 +369,11 @@ final class WorkspaceModel: ObservableObject {
     /// KB3: Zen Mode (⌘K Z): only the documents; again, or any pane asked for, ends it.
     func toggleZen() {
         if panes.focusMode == .zen { panes.restore() } else { panes.focusDocuments() }
+        followActiveFile()
         onPresentationChange?()
     }
     func focusDetails() { panes.focusDetails(hasSelection: hasDetailContent); onPresentationChange?() }
-    func restoreWorkspace() { panes.restore(); onPresentationChange?() }
+    func restoreWorkspace() { panes.restore(); followActiveFile(); onPresentationChange?() }
     func showTasks() {
         panes.showNavigator(narrow: navigatorNarrow, hasSelection: hasDetailContent); panes.preferences.navigatorTab = .agents
         persistPresentation()
@@ -360,6 +388,7 @@ final class WorkspaceModel: ObservableObject {
         // publishes nothing, so it can't start another redraw (PF6).
         guard panes.preferences.navigatorTab != tab else { return }
         panes.preferences.navigatorTab = tab; persistPresentation()
+        followActiveFile()
         // The Explorer's reads start or stop with its tab.
         onPresentationChange?()
     }
@@ -438,8 +467,8 @@ final class WorkspaceModel: ObservableObject {
     /// Opens a file in a document tab in the window's center and activates it (WB1).
     /// Every "show this file" link (Changes' View File, the map's hover card and
     /// evidence, the Explorer) comes here. The selection and the inspector's tab stay;
-    /// the Explorer marks the file's row (expanding nothing and leaving the sidebar's
-    /// tab as it is; Reveal in Explorer shows it there). Focus Details gives the center
+    /// the Explorer, while it shows, goes to the file's row (`followActiveFile`), and the
+    /// sidebar's tab stays as it is (Reveal in Explorer changes it). Focus Details gives the center
     /// back so the tab shows.
     /// GH1/GH2: a diff or a commit as a tab in the center; Focus Details gives the center
     /// back so the tab shows, as for a file.
@@ -459,7 +488,9 @@ final class WorkspaceModel: ObservableObject {
         guard !path.isEmpty, path.first != UInt8(ascii: "/"), !path.contains(0) else { return }
         let fileID = FilesNavigation.fileID(rawPath: path)
         if !panes.mapVisible(hasSelection: hasDetailContent) { panes.restore() }
+        followedFile = nil // asked for again, it shows again
         workbench.open(.file(root, fileID: fileID), line: line, beside: beside)
+        followActiveFile()
         if let line, workbench.state.contains(.file(root, fileID: fileID)) { workbench.document(FilesKey(root: root, id: fileID)).show(line: line, bytes: bytes, name: name) }
         setSelectedPath(fileID, root: root)
     }
@@ -567,6 +598,7 @@ final class WorkspaceModel: ObservableObject {
         nextPanes.reconcile(hasSelection: hasDetailContent)
         if nextPanes != panes { panes = nextPanes }
         if removedProjects { projectRemovalRevision += 1 }
+        followActiveFile()
         if previous.canvasScope != state.canvasScope || previous.viewportByScope != state.viewportByScope {
             persistLayout()
         }

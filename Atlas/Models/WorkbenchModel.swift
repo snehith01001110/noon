@@ -324,6 +324,8 @@ final class WorkbenchModel: ObservableObject {
     }
     func focusGroup(by offset: Int) { apply { $0.focusGroup(by: offset) }; focusText() }
     func moveTab(by offset: Int) { apply { $0.moveTab(by: offset) } }
+    /// A tab was dragged along its group's bar.
+    func moveTab(_ document: WorkbenchDocument, toPlace place: Int, in group: Int) { apply { $0.moveTab(document, toPlace: place, in: group) } }
     func moveToGroup(by offset: Int) { apply { $0.moveToGroup(by: offset) }; focusText() }
     func moveGroup(by offset: Int) { rearrange { $0.moveGroup(by: offset) } }
     func toggleStacked() { rearrange { $0.toggleStacked() } }
