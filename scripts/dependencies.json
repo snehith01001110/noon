@@ -49,6 +49,7 @@
       "anyhow": "Attach context to errors across the CLI and runtime.",
       "base64": "Encode byte payloads in the JSON protocol.",
       "bytes": "Share byte buffers across HTTP requests.",
+      "h2": "Recognize HTTP/2 responses that confirm Apple did not process a request.",
       "http-body-util": "Read and write HTTP request bodies.",
       "hyper": "Serve the push gateway HTTP API and send HTTP/2 requests to Apple.",
       "hyper-rustls": "Connect to Apple over TLS using the system's certificate verifier.",

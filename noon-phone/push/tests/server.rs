@@ -22,6 +22,7 @@ use noon_push::{
     apns::{http2_client, Apns, ApnsClient, Signer},
     serve, tls, Server,
 };
+use rustls::pki_types::PrivatePkcs8KeyDer;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
@@ -242,6 +243,79 @@ async fn the_mac_hears_what_apple_said() {
         (502, json!({"reason": "ExpiredProviderToken"}))
     );
     assert_eq!(s.got.lock().unwrap().len(), sent + 2);
+}
+
+#[tokio::test]
+async fn only_unprocessed_http2_requests_are_retried() {
+    use noon_push::apns::Outcome;
+
+    for (reason, resets, expected) in [
+        (h2::Reason::REFUSED_STREAM, 1, Outcome::Sent),
+        (h2::Reason::REFUSED_STREAM, 3, Outcome::Later),
+        (h2::Reason::CANCEL, 1, Outcome::Later),
+    ] {
+        let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+        let provider = Arc::new(noon_push::provider());
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(cert.cert.der().clone()).unwrap();
+        let client_config = rustls::ClientConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let mut server_config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![cert.cert.der().clone()],
+                PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()).into(),
+            )
+            .unwrap();
+        server_config.alpn_protocols = vec![b"h2".to_vec()];
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("https://{}", listener.local_addr().unwrap());
+        let count = Arc::new(AtomicUsize::new(0));
+        let observed = count.clone();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let stream = TlsAcceptor::from(Arc::new(server_config))
+                .accept(stream)
+                .await
+                .unwrap();
+            let mut connection = h2::server::handshake(stream).await.unwrap();
+            while let Some(Ok((_, mut reply))) = connection.accept().await {
+                if observed.fetch_add(1, Ordering::Relaxed) < resets {
+                    reply.send_reset(reason);
+                } else {
+                    reply.send_response(Response::new(()), true).unwrap();
+                }
+            }
+        });
+        let connector = HttpsConnectorBuilder::new()
+            .with_tls_config(client_config)
+            .https_only()
+            .enable_http2()
+            .build();
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let apns = Apns {
+            signer: Signer::new(&key.serialize_pem(), "ABC1234567", "TEAM123456").unwrap(),
+            topic: "dev.example.app".into(),
+            production: origin.clone(),
+            sandbox: origin,
+            client: http2_client(connector),
+        };
+        let push = serde_json::from_value(alert(&"ab".repeat(32))).unwrap();
+        let outcome = tokio::time::timeout(Duration::from_secs(3), apns.send(&push))
+            .await
+            .unwrap();
+        assert_eq!(outcome, expected);
+        assert_eq!(
+            count.load(Ordering::Relaxed),
+            if expected == Outcome::Sent { 2 } else { resets }
+        );
+        server.abort();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

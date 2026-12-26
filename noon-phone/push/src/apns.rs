@@ -2,6 +2,7 @@
 //! notification's JSON, and what Apple's answer means for the Mac.
 
 use std::{
+    error::Error,
     sync::Mutex,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -13,7 +14,7 @@ use base64::{
 };
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
-use hyper::{header::AUTHORIZATION, Request};
+use hyper::{body::Incoming, header::AUTHORIZATION, Request, Response};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::{
     client::legacy::{connect::HttpConnector, Client},
@@ -32,6 +33,7 @@ use crate::request::{Kind, Push, What};
 const TOKEN_LIFE: Duration = Duration::from_secs(45 * 60);
 const TOKEN_MIN_LIFE: Duration = Duration::from_secs(21 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+const PROTOCOL_RETRIES: usize = 2;
 
 pub type ApnsClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
 
@@ -53,6 +55,17 @@ pub fn http2_client(connector: HttpsConnector<HttpConnector>) -> ApnsClient {
         .http2_only(true)
         .http2_keep_alive_interval(Duration::from_secs(60))
         .build(connector)
+}
+
+/// A remote reset or graceful shutdown can identify a request Apple never processed.
+fn unprocessed(error: &hyper_util::client::legacy::Error) -> bool {
+    let cause = std::iter::successors(error.source(), |&source| source.source())
+        .find_map(|source| source.downcast_ref::<h2::Error>());
+    cause.is_some_and(|cause| {
+        cause.is_remote()
+            && ((cause.is_go_away() && cause.reason() == Some(h2::Reason::NO_ERROR))
+                || (cause.is_reset() && cause.reason() == Some(h2::Reason::REFUSED_STREAM)))
+    })
 }
 
 /// The APNs key (`AuthKey_….p8`) and what signs with it.
@@ -212,6 +225,21 @@ pub struct Apns {
 }
 
 impl Apns {
+    async fn request(
+        &self,
+        request: Request<Full<Bytes>>,
+        deadline: TokioInstant,
+    ) -> Option<Response<Incoming>> {
+        for attempt in 0..=PROTOCOL_RETRIES {
+            match timeout_at(deadline, self.client.request(request.clone())).await {
+                Ok(Ok(answer)) => return Some(answer),
+                Ok(Err(error)) if attempt < PROTOCOL_RETRIES && unprocessed(&error) => continue,
+                _ => break,
+            }
+        }
+        None
+    }
+
     pub async fn send(&self, push: &Push) -> Outcome {
         let body = Bytes::from(payload(push, unix_now()).to_string());
         let mut last = Outcome::Later;
@@ -258,7 +286,7 @@ impl Apns {
                 return Outcome::Later;
             };
             let deadline = TokioInstant::now() + REQUEST_TIMEOUT;
-            let Ok(Ok(answer)) = timeout_at(deadline, self.client.request(request)).await else {
+            let Some(answer) = self.request(request, deadline).await else {
                 return Outcome::Later;
             };
             let status = answer.status().as_u16();
