@@ -224,6 +224,9 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
     chips.attach([.promised(late)])
     try check(chips.problem == TaskAttachments.tooLate("late.png") && !FileManager.default.fileExists(atPath: late.path), "a late file: \(chips.problem ?? "none")")
     chips.dismissProblem()
+    chips.attach(picture: png)
+    try check(chips.problem == TaskAttachments.tooLate("Pasted image"), "a picture pasted meanwhile: \(chips.problem ?? "none")")
+    chips.dismissProblem()
     try await fixture.wait("the lost upload") { !chips.isSending }
     try check(store.runtimeError == "The connection was lost", "its reason: \(store.runtimeError ?? "none")")
     try check(chips.items.count == 2 && store.composerText.text == "look at these" && store.liveSessions.isEmpty, "the box wasn't kept")

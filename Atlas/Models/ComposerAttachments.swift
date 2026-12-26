@@ -66,10 +66,7 @@ import UniformTypeIdentifiers
     // MARK: Attaching
 
     func attach(files urls: [URL]) { attach(urls.map { .file($0) }) }
-    func attach(picture data: Data) {
-        guard !isSending else { return }
-        attach([.picture(data, name: pictureName())])
-    }
+    func attach(picture data: Data) { attach([.picture(data, name: pictureName())]) }
     /// What was dropped on the card around the editor. Every load starts before this returns:
     /// what was dropped can be read only within the drop.
     func attach(dropped providers: [NSItemProvider]) {
@@ -121,7 +118,7 @@ import UniformTypeIdentifiers
     /// In the order given, after any still being read.
     func attach(_ sources: [AttachmentFiles.Source]) {
         guard !isSending else {
-            // Only what was under way before the send gets here; its task goes without it.
+            // Under way before the send, or pasted in the other view: said, never dropped.
             for source in sources { source.discard(); refuse(TaskAttachments.tooLate(source.name)) }
             return
         }
