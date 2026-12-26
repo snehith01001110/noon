@@ -85,35 +85,48 @@ import Foundation
     func runTask(agent requested: AgentChoice, title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
                  requestedContext: ArchitectureTaskContext? = nil, also: [String] = [], options: AgentOptions? = nil,
                  after: String? = nil, onStarted: (() -> Void)? = nil) {
+        taskStart(agent: requested, title: title, projectID: requestedProjectID, requestedScope: requestedScope,
+                  requestedContext: requestedContext, also: also, options: options, after: after, onStarted: onStarted)?.launch()
+    }
+
+    /// A checked start and the id its task will have, so that its files can go there
+    /// before it starts (AT3: `attached`). Nil, with the reason said, when it can't start.
+    func taskStart(agent requested: AgentChoice, title: String, projectID requestedProjectID: UUID?, requestedScope: TaskScope?,
+                   requestedContext: ArchitectureTaskContext?, also: [String], options: AgentOptions?, after: String?,
+                   attached: [TaskAttachment] = [], onStarted: (() -> Void)?) -> (sessionID: String, launch: @MainActor () -> Void)? {
         let destination = requestedProjectID ?? selectedProjectID
         let projectID = destination.uuidString.lowercased()
-        guard let project = projects.first(where: { $0.id == destination }), !project.isDemo, requested.available else { return }
+        guard let project = projects.first(where: { $0.id == destination }), !project.isDemo, requested.available else { return nil }
         // The agent's path and mode are taken from the project's own computer, whatever
         // computer the caller's choice was read from: a host refuses a path found on this Mac.
         let agent = connection(forProject: projectID)?.agentChoices.first { $0.name == requested.name }
         guard let agent, agent.available, let program = agent.program, let mode = agent.mode else {
             runtimeError = agent?.problem ?? "\(requested.name) wasn’t found on this project’s computer. Click Rescan."
-            return
+            return nil
         }
-        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         do {
             try requestedScope?.validate(projectID: projectID)
             try requestedContext?.validate(projectID: projectID)
-        } catch { runtimeError = error.localizedDescription; return }
+        } catch { runtimeError = error.localizedDescription; return nil }
         // PL5: the agent's options (given, else the project's remembered ones).
         // An older host's helper refuses them: its tasks start with the agent's defaults.
         let chosen = connection(forProject: projectID)?.agentOptionsAvailable == true
             ? options ?? agentOptions(projectID: projectID, agent: agent.name) : AgentOptions()
         let agentArguments: [String]
-        do { agentArguments = try chosen.arguments(agent: agent.name) } catch { runtimeError = error.localizedDescription; return }
+        do { agentArguments = try chosen.arguments(agent: agent.name) } catch { runtimeError = error.localizedDescription; return nil }
         // The same submission keeps its IDs until it starts or definitively fails, so
         // repeating it while a slow launch is pending cannot start a second agent: the
         // client refuses it, and once the launch lands the runtime returns that session.
         let submission = [projectID, agent.name, title, Self.canonical(requestedScope), Self.canonical(requestedContext),
-                          also.joined(separator: ","), agentArguments.joined(separator: "\u{1E}")].joined(separator: "\u{1F}")
+                          also.joined(separator: ","), agentArguments.joined(separator: "\u{1E}"),
+                          attached.map { "\($0.file)/\($0.name)/\($0.sha256)" }.joined(separator: "\u{1E}")].joined(separator: "\u{1F}")
         let ids = launchIDs[submission] ?? (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
         launchIDs[submission] = ids
         let (draftID, sessionID) = ids
+        // A sheet opened while files were copied for a task of the box stays open.
+        let sheetShown = showNewTask
+        return (sessionID, { [self] in
         // PL1: Return, for the start's stamps (once per task).
         PerformanceLog.shared.taskStartBegan(sessionID)
         perform(.project(projectID)) { client in
@@ -141,13 +154,16 @@ import Foundation
                 self.launchCopies[sessionID] = copies
                 start["also"] = .array(zip(copies, also).map { .object(["id": .string($0), "project_id": .string($1)]) })
             }
+            // AT3: its files, already sent; only when there are any, so a default launch is what it was.
+            if !attached.isEmpty { start["attachments"] = .array(attached.map { .object($0.fields) }) }
             // PA5: kept to start once `after` is merged, instead of now.
             if let after {
                 _ = try await client.request("session.after.create", params: .object(["start": .object(start), "after": .string(after)]))
                 self.launchIDs[submission] = nil
                 self.launchModes[sessionID] = nil
                 self.launchCopies[sessionID] = nil
-                self.showNewTask = false; self.workspace.showTasks()
+                if sheetShown { self.showNewTask = false }
+                self.workspace.showTasks()
                 onStarted?()
                 return
             }
@@ -156,7 +172,8 @@ import Foundation
             self.launchModes[sessionID] = nil
             self.launchCopies[sessionID] = nil
             self.startedTask = StartedTask(serial: self.startedTask.serial + 1, title: title)
-            self.showNewTask = false; self.workspace.showTasks()
+            if sheetShown { self.showNewTask = false }
+            self.workspace.showTasks()
             self.selectedLiveSessionID = result["id"].string
             onStarted?()
           } catch {
@@ -168,6 +185,7 @@ import Foundation
             throw Self.explainingSize(error)
           }
         }
+        })
     }
 
     /// PA5: a waiting task started now, or cancelled.

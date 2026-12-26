@@ -46,6 +46,8 @@ import Foundation
     private(set) var autoFreeAvailable = false
     /// PA5: a task can wait for another to be merged (`start_after_v1`).
     private(set) var startAfterAvailable = false
+    /// AT3: a new task takes files (`task_attachments_v1`).
+    private(set) var attachmentsAvailable = false
     /// FF1: the runtime searches files' text (`files_search_v1`).
     private(set) var fileSearchAvailable = false
     /// TL3: the runtime says which file a terminal's text names (`files_locate_v1`).
@@ -107,6 +109,7 @@ import Foundation
                     branchPushAvailable = capabilities.contains(.string("branch_push_v1"))
                     autoFreeAvailable = capabilities.contains(.string("auto_free_v1"))
                     startAfterAvailable = capabilities.contains(.string("start_after_v1"))
+                    attachmentsAvailable = capabilities.contains(.string(RuntimeCapability.taskAttachmentsV1.rawValue))
                     fileSearchAvailable = capabilities.contains(.string("files_search_v1"))
                     fileLocateAvailable = capabilities.contains(.string("files_locate_v1"))
                     symbolsAvailable = capabilities.contains(.string("symbols_find_v1"))

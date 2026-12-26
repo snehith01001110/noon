@@ -235,6 +235,28 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
         .frame(width: size.width, height: size.height).background(AtlasTheme.background))
 }
 
+/// AT3: made-up files attached to the next task: a drawn picture, a log and a folder,
+/// each written for the render alone.
+@MainActor private func attach(_ names: [String], to store: AtlasStore) async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("noon-render-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let urls = try names.map { name in
+        let url = folder.appendingPathComponent(name)
+        if name.hasSuffix(".png") {
+            let picture = NSImage(size: NSSize(width: 60, height: 60), flipped: false) { rect in
+                NSColor.systemTeal.setFill(); rect.fill(); NSColor.white.setFill(); NSBezierPath(ovalIn: rect.insetBy(dx: 12, dy: 12)).fill(); return true
+            }
+            let bitmap = picture.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))
+            try (bitmap?.representation(using: .png, properties: [:]) ?? Data()).write(to: url)
+        } else if name.contains(".") { try Data(repeating: 65, count: 787_000).write(to: url) }
+        else { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+        return url
+    }
+    store.attachments.attach(files: urls)
+    try await wait("the chips") { store.attachments.preparing == 0 }
+}
+
 /// SK3: the composer's card with the list open over the typed name.
 @MainActor private func skillSuggestions() -> some View {
     let model = AgentSkillsModel()
@@ -787,6 +809,17 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
         }, view: { _ in
             AnyView(TerminalPanelView(panel: sshTerminal, scopes: { ([], nil) }))
         }),
+        // AT3: the task box's files at the narrowest sidebar, then the sheet's. Last: the
+        // store's screens after them would have the chips too.
+        Screen(name: "task-attachments", summary: "The New Task box with files and a refused folder, the sidebar at its narrowest", prepare: { store in
+            store.workspace.select(.none); store.workspace.showTasks(); store.workspace.setNavigatorWidth(200)
+            store.composerText.projectID = UUID(uuidString: projectAPI)
+            store.composerText.text = "The login page looks like this on a phone. Find out why."
+            try await attach(["Login on a phone.png", "server-error.log", "Screenshots"], to: store)
+        }, view: window),
+        Screen(name: "new-task-attachments", summary: "New Task with the box's files", size: CGSize(width: 620, height: 560), prepare: { store in
+            store.beginTask(projectID: projectAPI, title: "The login page looks like this on a phone. Find out why.")
+        }, view: { _ in AnyView(NewTaskView()) }),
     ]
 }
 

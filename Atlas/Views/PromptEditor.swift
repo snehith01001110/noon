@@ -19,6 +19,10 @@ struct PromptEditor: NSViewRepresentable {
     var inset = NSSize(width: 8, height: 10)
     /// SK3: lets a suggestion list see what is typed and take its keys first.
     var hooks: PromptCompletionHooks? = nil
+    /// AT3: takes pasted and dropped files and pictures; nil leaves only text.
+    var attaching: PromptAttaching? = nil
+    /// False while the text is being sent with its files.
+    var editable = true
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
@@ -70,6 +74,8 @@ struct PromptEditor: NSViewRepresentable {
             editor.reportHeight()
         }
         editor.placeholder = placeholder
+        editor.attaching = attaching
+        if editor.isEditable != editable { editor.isEditable = editable; editor.updateDragTypeRegistration() }
         if editor.hooks !== hooks { editor.hooks = hooks; hooks?.textView = editor }
         editor.submit = { if context.coordinator.parent.canSubmit { context.coordinator.parent.onSubmit() } }
         editor.needsDisplay = true
@@ -109,6 +115,8 @@ final class PromptTextView: NSTextView {
     private var heightReportPending = false
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        // AppKit registers nothing without a window.
+        if window != nil, attaching != nil { updateDragTypeRegistration() }
         if focusesWhenAttached, let window {
             focusesWhenAttached = false
             window.makeFirstResponder(self)
@@ -118,6 +126,8 @@ final class PromptTextView: NSTextView {
     var submit: (() -> Void)?
     /// SK3: a suggestion list's hooks (none: every key behaves as before).
     weak var hooks: PromptCompletionHooks?
+    /// AT3: what takes files and pictures; its first arrival registers their drags.
+    var attaching: PromptAttaching? { didSet { if (oldValue == nil) != (attaching == nil) { updateDragTypeRegistration() } } }
     /// Text arriving by paste or drop: it never opens the list.
     private var pasting = false
     override func keyDown(with event: NSEvent) {
@@ -148,6 +158,44 @@ final class PromptTextView: NSTextView {
                           height: layoutManager?.defaultLineHeight(for: font ?? .systemFont(ofSize: AtlasTheme.TextSize.body)) ?? 17)
         (placeholder as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [
             .font: font ?? NSFont.systemFont(ofSize: AtlasTheme.TextSize.body), .foregroundColor: NSColor(AtlasTheme.muted), .paragraphStyle: style])
+    }
+
+    // MARK: Files and pictures
+
+    private func attaches(_ pasteboard: NSPasteboard) -> Bool { isEditable && attaching?.accepts(pasteboard) == true }
+    override func paste(_ sender: Any?) {
+        if attaches(.general), attaching?.take(.general) == true { return }
+        super.paste(sender)
+    }
+    // Paste is on for a picture too, which a plain text view would say it can't take.
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(paste(_:)), attaches(.general) { return true }
+        return super.validateUserInterfaceItem(item)
+    }
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        let own = super.acceptableDragTypes
+        guard isEditable, let attaching else { return own }
+        return own + attaching.types.filter { !own.contains($0) }
+    }
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard attaches(sender.draggingPasteboard) else { return super.draggingEntered(sender) }
+        attaching?.over(true)
+        return .copy
+    }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        attaches(sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
+    }
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        attaching?.over(false)
+        super.draggingExited(sender)
+    }
+    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        attaches(sender.draggingPasteboard) || super.prepareForDragOperation(sender)
+    }
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        attaching?.over(false)
+        if attaches(sender.draggingPasteboard), attaching?.take(sender.draggingPasteboard) == true { return true }
+        return super.performDragOperation(sender)
     }
 
     // MARK: Growing with the text
@@ -214,6 +262,15 @@ final class PromptTextView: NSTextView {
         if accepted { onFocusChange?(false); hooks?.onBlur?() }
         return accepted
     }
+}
+
+/// AT3: what the editor does with files and pictures: which drags it takes, whether a
+/// pasteboard holds any, taking them, and whether a drag is over it.
+@MainActor struct PromptAttaching {
+    let types: [NSPasteboard.PasteboardType]
+    let accepts: (NSPasteboard) -> Bool
+    let take: (NSPasteboard) -> Bool
+    let over: (Bool) -> Void
 }
 
 /// SK3: the keys a suggestion list can take from the editor.

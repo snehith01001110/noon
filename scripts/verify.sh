@@ -235,6 +235,8 @@ if runs app; then
   mac_step env ATLAS_PRIVATE_BUILD="${ATLAS_PRIVATE_BUILD:-${PWD}/build/PrivateDebug}" bash scripts/test_store_hosts.sh > /dev/null
   # KB3: the palette, going back, closed tabs, Zen Mode, New File and Save As (same build).
   step bash scripts/test_window_commands.sh
+  # AT3: a task's files, attached, sent, interrupted and refused (same build).
+  step bash scripts/test_task_attachments.sh
   # KB4: Go to Definition, its preview, references and the symbol lists (same build).
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_symbol_lookup.sh
   # PV1–PV3: the file tab over the same build: each file's viewer, its switch, links, places kept.

@@ -133,7 +133,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var fileWriteRequests: [String: String] = [:]
     /// Requests that may use the 4 MiB frame once the runtime offers `frames_v2`;
     /// every other request keeps the 64 KiB bound it always had.
-    private static let largeRequestMethods: Set<String> = ["files.write", "files.highlight", "files.symbols", "agents.identities.set"]
+    private static let largeRequestMethods: Set<String> = ["files.write", "files.highlight", "files.symbols", "agents.identities.set", "attachment.put"]
     /// The request bound with `frames_v2`: the runtime's 4 MiB less room for the
     /// line's end.
     public static let largeRequestBytes = 4 * 1024 * 1024 - 1024
@@ -320,8 +320,9 @@ public final class RuntimeClient: @unchecked Sendable {
         try? input.fileHandleForWriting.close()
         if process.isRunning { process.terminate() }
     }
-    /// A save's lane key: its root and file ID.
-    private static func fileWriteKey(_ params: JSONValue) -> String {
+    /// A save's lane key: its root and file ID; an attachment's piece (AT3): its task.
+    private static func fileWriteKey(_ method: String, _ params: JSONValue) -> String? {
+        guard method == "files.write" else { return method == "attachment.put" ? "attachment:\(params["task"].string ?? "")" : nil }
         let root = params["root"]["session"].string.map { "session:\($0)" } ?? "project:\(params["root"]["project"].string ?? "")"
         return root + "\u{0}" + (params["id"].string ?? "")
     }
@@ -347,7 +348,7 @@ public final class RuntimeClient: @unchecked Sendable {
         let admittedArchitecture = Self.architectureMethods.contains(method)
         let gitWriteSession = Self.gitWriteMethods.contains(method) ? (params["id"].string ?? "") : nil
         // One save per root and file.
-        let fileWriteKey = method == "files.write" ? Self.fileWriteKey(params) : nil
+        let fileWriteKey = Self.fileWriteKey(method, params)
         let repositoryProject = method == "project.repository.operate" ? (params["id"].string ?? "") : nil
         let launchKey = method == "session.start" ? (params["draft_id"].string ?? params["id"].string ?? "") : nil
         let pollKey: String? = switch method {
@@ -446,7 +447,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     continuation.resume(throwing: RuntimeFailure("This version of Noon can’t highlight edited text.", code: "not_sent")); return
                 }
                 if let fileWriteKey {
-                    guard filesWriteAvailable else {
+                    guard filesWriteAvailable || method == "attachment.put" else {
                         continuation.resume(throwing: RuntimeFailure("This version of Noon can’t save files. Reinstall Noon.", code: "not_sent")); return
                     }
                     guard !fileWriteRequests.values.contains(fileWriteKey) else {

@@ -250,6 +250,7 @@ struct SessionInspector: View {
             if !session.state.isActive && !session.isArchived {
                 SessionWorkspaceRecoveryButton(session: session, recovery: (store.connection(forSession: session.id) ?? store.unavailable).recovery).id(session.id + ":recovery")
             }
+            if let given = session.attachments, !given.isEmpty { SessionAttachmentsButton(session: session, attachments: given).id(session.id + ":attachments") }
             if let scope = session.requestedScope { RequestedScopeButton(session: session, scope: scope).id(session.id + ":scope") }
             if let context = session.requestedContext {
                 Image(systemName: "square.stack.3d.up")

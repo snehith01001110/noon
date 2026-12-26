@@ -4,11 +4,13 @@ import Observation
 /// The composer's text and where it goes. It outlives the composer (the Tasks list can be
 /// hidden, a theme builds the window again) and each property is observed only where it is
 /// read, so a keystroke redraws the composer, not the window.
-@Observable final class ComposerText {
+@MainActor @Observable final class ComposerText {
     static let projectKey = "noon.composer.project"
     @ObservationIgnored private let defaults: UserDefaults
 
-    var text = ""
+    var text = "" { didSet { if text != oldValue { attachments.dismissProblem() } } }
+    /// AT3: the files the next task is given; the New Task sheet shows the same ones.
+    @ObservationIgnored let attachments = ComposerAttachments()
     /// The project chosen for the next task, remembered across launches.
     var projectID: UUID? {
         didSet { defaults.set(projectID?.uuidString.lowercased(), forKey: Self.projectKey) }

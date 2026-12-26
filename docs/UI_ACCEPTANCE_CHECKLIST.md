@@ -249,6 +249,17 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   KB and send it. The Tasks row, the task's header and Stop's alert show its
   first line; the agent receives all of it. Paste more than 32 KB: a plain
   message appears under the composer, Send stays off and the text is kept.
+- [ ] **Attachments (AT3):** in the New Task box, press ⌘V with a screenshot
+  copied, drop a file from Finder and a picture from a browser, and pick two
+  files with the paperclip. Each shows as a chip with × over the text; the
+  card's border lights up while something is dragged over it; a copied
+  spreadsheet cell still pastes as text. More Options… shows the same chips,
+  with Save Draft and Other Command… off. Send: the button shows progress, the
+  text and chips clear when the task starts, and the agent can describe the
+  picture. The task's status bar lists the files under its paperclip. Drop a
+  folder: a plain message, and Send stays off until it is dismissed. Repeat
+  with a large file on an SSH host, stop the upload with a click, and send
+  again. With VoiceOver, each chip reads its name and size.
 - [ ] **New Task:** Return and Run behave the same; the agent picker works.
 - [ ] **Model and mode (PL5):** in New Task choose Model opus and Mode Plan
   first, run a Claude Code task: its terminal shows plan mode and the model.
