@@ -49,11 +49,12 @@
       "anyhow": "Attach context to errors across the CLI and runtime.",
       "base64": "Encode byte payloads in the JSON protocol.",
       "bytes": "Share byte buffers across HTTP requests.",
+      "h2": "Recognize HTTP/2 responses that confirm Apple did not process a request.",
       "http-body-util": "Read and write HTTP request bodies.",
-      "hyper": "Serve the push gateway HTTP API.",
-      "hyper-util": "Adapt gateway connections to the async runtime.",
+      "hyper": "Serve the push gateway HTTP API and send HTTP/2 requests to Apple.",
+      "hyper-rustls": "Connect to Apple over TLS using the system's certificate verifier.",
+      "hyper-util": "Pool connections to Apple and adapt gateway connections to the async runtime.",
       "rcgen": "Create certificates for local push-server TLS fixtures.",
-      "reqwest": "Send notifications to Apple over HTTPS.",
       "ring": "Use existing cryptographic primitives for push credentials.",
       "rustls": "Set up TLS for the push gateway.",
       "serde": "Define typed protocol and configuration records.",
@@ -86,7 +87,7 @@
     "runtime": 111,
     "mac-phone-gateway": 250,
     "iphone-link": 235,
-    "push": 100
+    "push": 65
   },
   "licenses": [
     "(MIT OR Apache-2.0) AND Unicode-3.0",
