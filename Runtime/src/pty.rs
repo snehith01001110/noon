@@ -43,8 +43,8 @@ pub fn open(rows: u16, cols: u16) -> io::Result<Pair> {
     }
     let master = unsafe { File::from_raw_fd(master) };
     let slave = unsafe { File::from_raw_fd(slave) };
-    close_on_exec(master.as_raw_fd())?;
-    close_on_exec(slave.as_raw_fd())?;
+    crate::descriptors::close_on_exec(master.as_raw_fd())?;
+    crate::descriptors::close_on_exec(slave.as_raw_fd())?;
     Ok(Pair {
         slave: Slave(slave),
         master: Master {
@@ -63,20 +63,13 @@ fn window_size(rows: u16, cols: u16) -> libc::winsize {
     }
 }
 
-fn close_on_exec(fd: RawFd) -> io::Result<()> {
-    if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
 impl Slave {
     pub fn spawn(&self, mut command: Command) -> io::Result<Child> {
         command
             .stdin(self.0.try_clone()?)
             .stdout(self.0.try_clone()?)
             .stderr(self.0.try_clone()?);
-        let mut descriptors = DescriptorTable::prepare()?;
+        let mut descriptors = crate::descriptors::Table::prepare()?;
         // Command wires the slave to fd 0 before calling this hook. Use only
         // syscalls and storage prepared before fork.
         unsafe {
@@ -112,88 +105,6 @@ fn reset_signals() -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
-}
-
-// Keep Command's exec-error pipe available until exec. Set CLOEXEC on the
-// forked child's descriptors so the agent inherits exactly standard I/O.
-#[cfg(target_os = "macos")]
-struct DescriptorTable(Vec<libc::proc_fdinfo>);
-
-#[cfg(target_os = "macos")]
-impl DescriptorTable {
-    fn prepare() -> io::Result<Self> {
-        let needed = unsafe {
-            libc::proc_pidinfo(libc::getpid(), libc::PROC_PIDLISTFDS, 0, ptr::null_mut(), 0)
-        };
-        if needed <= 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let capacity = needed as usize / size_of::<libc::proc_fdinfo>() + 64;
-        Ok(Self(vec![unsafe { std::mem::zeroed() }; capacity]))
-    }
-
-    fn close_on_exec(&mut self) -> io::Result<()> {
-        let capacity = size_of_val(self.0.as_slice()) as i32;
-        let bytes = unsafe {
-            libc::proc_pidinfo(
-                libc::getpid(),
-                libc::PROC_PIDLISTFDS,
-                0,
-                self.0.as_mut_ptr().cast(),
-                capacity,
-            )
-        };
-        if bytes <= 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if bytes >= capacity {
-            return Err(io::Error::from_raw_os_error(libc::EMFILE));
-        }
-        for entry in &self.0[..bytes as usize / size_of::<libc::proc_fdinfo>()] {
-            if entry.proc_fd > 2 {
-                close_on_exec(entry.proc_fd)?;
-            }
-        }
-        Ok(())
-    }
-}
-
-#[cfg(target_os = "linux")]
-struct DescriptorTable(RawFd);
-
-#[cfg(target_os = "linux")]
-impl DescriptorTable {
-    fn prepare() -> io::Result<Self> {
-        let mut limits = std::mem::MaybeUninit::<libc::rlimit>::uninit();
-        if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, limits.as_mut_ptr()) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let hard_limit = unsafe { limits.assume_init() }.rlim_max;
-        Ok(Self(hard_limit.min(RawFd::MAX as libc::rlim_t) as RawFd))
-    }
-
-    fn close_on_exec(&mut self) -> io::Result<()> {
-        let result = unsafe {
-            libc::syscall(
-                libc::SYS_close_range,
-                3 as libc::c_uint,
-                libc::c_uint::MAX,
-                libc::CLOSE_RANGE_CLOEXEC,
-            )
-        };
-        if result == 0 {
-            return Ok(());
-        }
-        // Older kernels and some container policies lack close_range.
-        for fd in 3..self.0 {
-            if let Err(error) = close_on_exec(fd) {
-                if error.raw_os_error() != Some(libc::EBADF) {
-                    return Err(error);
-                }
-            }
-        }
-        Ok(())
-    }
 }
 
 impl Master {

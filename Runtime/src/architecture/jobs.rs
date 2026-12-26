@@ -1464,7 +1464,7 @@ pub fn spawn(input: &worker::Input, deadline: Duration, notify: Notify) -> Resul
         .stderr(Stdio::piped())
         .process_group(0);
     crate::workspace::clean_git(&mut command);
-    let mut child = command.spawn()?;
+    let mut child = crate::descriptors::spawn(&mut command)?;
     let mut stdin = child.stdin.take().expect("piped stdin");
     // The input line is written and stdin stays open as the worker's lifeline.
     let written = writeln!(stdin, "{}", serde_json::to_string(input)?).and_then(|()| stdin.flush());

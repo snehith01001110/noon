@@ -275,7 +275,7 @@ fn resolve() -> Option<Environment> {
         if shell.closed {
             return None;
         }
-        let child = command.spawn().ok()?;
+        let child = crate::descriptors::spawn(&mut command).ok()?;
         shell.group = Some(child.id() as libc::pid_t);
         child
     };

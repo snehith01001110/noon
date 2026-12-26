@@ -2,6 +2,7 @@
 """Owned read-only diagnostics end with a private runtime; real Git/FIFO fixtures."""
 import base64
 from contextlib import closing
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -164,6 +165,29 @@ class InspectionShutdownTests(unittest.TestCase):
         deadline=time.monotonic()+2
         while b'OTHER_REPLY=other-still-live' not in self.output(other['id']) and time.monotonic()<deadline:time.sleep(.02)
         self.assertEqual(self.output(other['id']).count(b'OTHER_REPLY=other-still-live'),1)
+
+    def test_long_lived_children_inherit_only_their_standard_descriptors(self):
+        # #240: macOS marks a pipe close-on-exec only after making it, so the indexer could
+        # keep a finished Git's output open for ever. A descriptor without the mark stands
+        # in for a pipe caught in between.
+        reader,low=os.pipe();self.addCleanup(os.close,reader);self.client.close()
+        # High enough that no child has a descriptor of its own with this number.
+        writer=fcntl.fcntl(low,fcntl.F_DUPFD,240);os.close(low)
+        try:self.client=runtime.Client(self.directory,inherit=(writer,))
+        finally:os.close(writer)
+        self.client.call('hello')
+        session,_=self.launch('while IFS= read -r line; do :; done');self.wait_state(session['id'],{'running'})
+        def holders():
+            result=subprocess.run(['lsof','-nP','-a','-d',str(writer),'-c','atlas-run','-Fp'],capture_output=True,text=True)
+            return {int(line[1:]) for line in result.stdout.split() if line.startswith('p')}
+        def children():
+            rows=[r.split(None,2) for r in subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()]
+            return {r[2].rsplit('atlas-runtime ',1)[1].split()[0]:int(r[0]) for r in rows if r[1]==str(self.client.process.pid) and 'atlas-runtime ' in r[2]}
+        deadline=time.monotonic()+20
+        while not {'index','supervise'}<=set(found:=children()) and time.monotonic()<deadline:time.sleep(.05)
+        self.assertLessEqual({'index','supervise'},set(found))
+        self.assertIn(self.client.process.pid,holders())
+        self.assertFalse(holders()&set(found.values()),found)
 
     def test_shutdown_reaps_diagnostics_with_a_live_session(self):
         session,_=self.launch('printf "LIVE_SHUTDOWN_PID=%s\\n" "$$"; while IFS= read -r line; do printf "LIVE_REPLY=%s\\n" "$line"; done')

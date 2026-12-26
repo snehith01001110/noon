@@ -805,7 +805,8 @@ fn spool_exceeded(path: &Path) -> bool {
 fn capture(mut command: Command, deadline: Duration) -> Result<Ran> {
     let (mut reader, writer) = std::io::pipe()?;
     command.stdout(writer.try_clone()?).stderr(writer);
-    let mut child = command.spawn().context("could not start /usr/bin/git")?;
+    let mut child =
+        crate::descriptors::spawn(&mut command).context("could not start /usr/bin/git")?;
     drop(command);
     let pump = Arc::new(Mutex::new(Pump::default()));
     let sink = Arc::clone(&pump);
@@ -946,8 +947,7 @@ fn spawn_merge(plan: &Plan) -> Result<(Child, Child, std::io::PipeWriter)> {
         .stdin(output_reader)
         .stdout(log)
         .stderr(Stdio::null());
-    let mut output = output_command
-        .spawn()
+    let mut output = crate::descriptors::spawn(&mut output_command)
         .context("could not start merge output collector")?;
     drop(output_command);
     let (go_reader, go_writer) = std::io::pipe()?;
@@ -966,7 +966,7 @@ fn spawn_merge(plan: &Plan) -> Result<(Child, Child, std::io::PipeWriter)> {
         .stdin(go_reader)
         .stdout(output_writer.try_clone()?)
         .stderr(output_writer);
-    match command.spawn() {
+    match crate::descriptors::spawn(&mut command) {
         Ok(child) => Ok((child, output, go_writer)),
         Err(error) => {
             let _ = output.kill();

@@ -322,7 +322,7 @@ impl Server {
             .stderr(Stdio::piped())
             .process_group(0);
         workspace::clean_git(&mut command);
-        let mut child = command.spawn()?;
+        let mut child = crate::descriptors::spawn(&mut command)?;
         let mut input = child.stdin.take().unwrap();
         let held = self.launches_first(identity.common());
         let result = writeln!(

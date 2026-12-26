@@ -54,6 +54,10 @@ Atlas.app (SwiftUI)
   worktree out with the runtime's environment and the repository's filters,
   its hooks and fsmonitor disabled (`workspace::clean_git`); only the merge
   runs the user's hooks.
+- **What a child inherits:** its standard input, output and error alone (#240,
+  `descriptors::spawn`), for every child that outlives the call starting it or
+  runs the user's own programs. macOS marks a pipe close-on-exec only after
+  making it, so a child started in between could hold it open for good.
 - **atlas-layout** (`Helpers/AtlasLayout/`) runs pinned elkjs in
   JavaScriptCore in its own process, with `allow-jit` on the helper only. The
   client owns its PID, restarts it, recycles it above 768 MiB and stops it

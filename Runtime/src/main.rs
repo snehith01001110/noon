@@ -43,6 +43,7 @@ mod conversation;
 mod coordination;
 mod database;
 mod database_check;
+mod descriptors;
 mod durability;
 mod file_bytes;
 mod file_write;

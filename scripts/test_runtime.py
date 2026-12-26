@@ -128,15 +128,16 @@ def as_archived_schema(directory):
 TERMINAL_VARIABLES = ('TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID')
 
 class Client:
-    def __init__(self, directory, env=None, terminal=None, group=False):
+    def __init__(self, directory, env=None, terminal=None, group=False, inherit=()):
         """`terminal`: Terminal's variables, for a test that needs a runtime with them.
-        `group`: a process group of its own, for a test that signals all of it."""
+        `group`: a process group of its own, for a test that signals all of it.
+        `inherit`: descriptors it keeps open, for a test of what its children get."""
         env = {k: v for k, v in (os.environ if env is None else env).items() if k not in TERMINAL_VARIABLES}
         env.update(terminal or {})
         # Finished workspaces are looked at from a minute after the start (WL3): not in the
         # middle of another suite's long test. test_auto_free.py sets its own.
         env.setdefault('ATLAS_TEST_AUTO_FREE_START_MS', '3600000')
-        self.process = subprocess.Popen([str(BINARY), 'serve', '--data-dir', str(directory)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=group)
+        self.process = subprocess.Popen([str(BINARY), 'serve', '--data-dir', str(directory)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=group, pass_fds=inherit)
         self.messages = queue.Queue()
         def receive():
             for line in self.process.stdout:

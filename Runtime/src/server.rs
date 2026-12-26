@@ -1245,12 +1245,13 @@ impl Server {
         } else {
             None
         };
-        let mut child = Command::new(std::env::current_exe()?)
+        let mut command = Command::new(std::env::current_exe()?);
+        command
             .arg("supervise")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
+            .stderr(Stdio::null());
+        let mut child = crate::descriptors::spawn(&mut command)?;
         let mut input = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
         let generation = SUPERVISOR_GENERATION.fetch_add(1, Ordering::Relaxed);

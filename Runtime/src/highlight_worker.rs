@@ -111,7 +111,7 @@ impl Worker {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .process_group(0);
-        let mut child = command.spawn().context("start the highlighter")?;
+        let mut child = crate::descriptors::spawn(&mut command).context("start the highlighter")?;
         let input = child.stdin.take().context("the highlighter's input")?;
         let output = child.stdout.take().context("the highlighter's output")?;
         let worker = Self {

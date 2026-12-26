@@ -1130,7 +1130,7 @@ pub(crate) fn execute_into(
             })
         }
     };
-    let spawned = command.spawn();
+    let spawned = crate::descriptors::spawn(&mut command);
     drop(command);
     let mut child = match spawned {
         Ok(child) => child,

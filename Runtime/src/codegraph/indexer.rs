@@ -617,7 +617,7 @@ impl Indexer {
             .stderr(Stdio::inherit())
             .process_group(0);
         crate::workspace::clean_git(&mut command);
-        let mut child = command.spawn().context("start the indexer")?;
+        let mut child = crate::descriptors::spawn(&mut command).context("start the indexer")?;
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().context("the indexer's output")?;
         self.epoch += 1;
