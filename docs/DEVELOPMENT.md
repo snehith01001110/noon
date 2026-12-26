@@ -360,8 +360,9 @@ The speed sprint (SP0–SP7, November 10) is judged on numbers from a Release
 build that the user brings back, and on offline harnesses. Agents never launch the app.
 
 - **The scheme.** Measure with the shared scheme **Noon (Release)** (Run in
-  Release, `-O` and whole-module; GPU frame capture and Metal validation off; it
-  still runs under the debugger). Pick it in Xcode's scheme menu, press Play,
+  Release, `-O` and whole-module; GPU frame capture and Metal validation off; no
+  debugger since December 25: reports saved before that ran under one, so
+  compare with a new one). Pick it in Xcode's scheme menu, press Play,
   and switch back to **atlas** afterwards: the default Play scheme stays
   Debug, which is slower than what users get and is never the bar. It is
   signed ad hoc, uses the same data folder as Play, and builds without zig
