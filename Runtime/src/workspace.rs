@@ -129,6 +129,22 @@ pub fn create() -> Result<()> {
     if Path::new(repo) != identity.root() {
         bail!("Workspace request contradicts repository identity");
     }
+    let owner: iso_code::restricted::OwnerIntent =
+        serde_json::from_value(request["atlas_owner_intent"].clone())?;
+    if owner.root.path != identity.root()
+        || owner.common.path != identity.common()
+        || owner.path != target
+        || owner.branch != branch
+        // The same directories (RID1: a device number can change after a restart).
+        || !identity.agrees(&owner.root, &owner.common)
+    {
+        bail!("Noon owner intent contradicts frozen repository/session identity");
+    }
+    // #187: before the lock. On a nearly full disk this reads every file of every
+    // workspace, which kept the project's other tasks waiting. It runs Git, so not
+    // in a folder that has replaced the repository.
+    identity.validate_directories()?;
+    let disk = iso_code::Manager::check_owned_disk(&owner)?;
     // SK2b: at once if it is free; otherwise the runtime is told this task
     // waits its turn (other work holds it), then waits.
     let mut out = std::io::stdout();
@@ -168,23 +184,10 @@ pub fn create() -> Result<()> {
     // The runtime's 45 s preparation deadline restarts here, for the checkout.
     out.write_all(crate::server::WORKSPACE_LOCKED.as_bytes())?;
     out.flush()?;
-    let root = identity.root();
-    let common = identity.common();
-    let owner: iso_code::restricted::OwnerIntent =
-        serde_json::from_value(request["atlas_owner_intent"].clone())?;
-    if owner.root.path != root
-        || owner.common.path != common
-        || owner.path != target
-        || owner.branch != branch
-        // The same directories (RID1: a device number can change after a restart).
-        || !identity.agrees(&owner.root, &owner.common)
-    {
-        bail!("Noon owner intent contradicts frozen repository/session identity");
-    }
     identity.validate()?;
     // WL1: iso-code counts no worktree against an owner's workspaces (the limit
     // of 20 counted the user's own worktrees too); Noon frees its own.
-    let (handle, _) = iso_code::Manager::create_owned(owner)?;
+    let (handle, _) = iso_code::Manager::create_owned_checked(owner, disk)?;
     identity.validate()?;
     let worktree = crate::repository_identity::Worktree::capture(
         &identity,
