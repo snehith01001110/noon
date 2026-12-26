@@ -1872,11 +1872,8 @@ mod tests {
         }
         let started = thread_time();
         let declarations = declarations(&inventory(files), ROOMY);
-        assert!(
-            thread_time() - started < std::time::Duration::from_secs(20),
-            "{:?}",
-            thread_time() - started
-        );
+        let elapsed = thread_time() - started;
+        assert!(elapsed < std::time::Duration::from_secs(20), "{elapsed:?}");
         assert!(declarations.entities.iter().any(|e| e.name == "big"));
     }
 

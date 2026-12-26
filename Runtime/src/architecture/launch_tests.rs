@@ -443,11 +443,8 @@ fn deep_nesting_is_refused_quickly() {
     app.push_str("_ = try Client(executable: e0, dataDirectory: d)\n}\n");
     let started = thread_time();
     let found = chains(&[("a.swift", &app), ("c.swift", CLIENT)]);
-    assert!(
-        thread_time() - started < Duration::from_secs(10),
-        "{:?}",
-        thread_time() - started
-    );
+    let elapsed = thread_time() - started;
+    assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
     assert!(found.is_empty(), "past 64 levels nothing is claimed");
 }
 

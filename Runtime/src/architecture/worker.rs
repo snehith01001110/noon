@@ -2705,11 +2705,8 @@ both-b = ["dep:gated"]
         write("p/Cargo.toml", "[package]\nname = \"p\"\n");
         let started = thread_time();
         let (bytes, _) = publish(&root);
-        assert!(
-            thread_time() - started < Duration::from_secs(60),
-            "{:?}",
-            thread_time() - started
-        );
+        let elapsed = thread_time() - started;
+        assert!(elapsed < Duration::from_secs(60), "{elapsed:?}");
         let publication = validate::decode_publication(&bytes).unwrap();
         let cargo: Vec<&Entity> = publication
             .entities
@@ -2904,11 +2901,8 @@ both-b = ["dep:gated"]
         write("e/Cargo.toml", &e);
         let started = thread_time();
         let (bytes, _) = publish(&root);
-        assert!(
-            thread_time() - started < Duration::from_secs(30),
-            "{:?}",
-            thread_time() - started
-        );
+        let elapsed = thread_time() - started;
+        assert!(elapsed < Duration::from_secs(30), "{elapsed:?}");
         let p = validate::decode_publication(&bytes).unwrap();
         let references = |name: &str| {
             let source = p
@@ -3148,11 +3142,8 @@ both-b = ["dep:gated"]
         write("Binary/Package.swift", &[0xff, 0xfe, b'l', b'e', b't']);
         let started = thread_time();
         let (bytes, _) = publish(&root);
-        assert!(
-            thread_time() - started < Duration::from_secs(60),
-            "{:?}",
-            thread_time() - started
-        );
+        let elapsed = thread_time() - started;
+        assert!(elapsed < Duration::from_secs(60), "{elapsed:?}");
         let p = validate::decode_publication(&bytes).unwrap();
         assert!(
             p.entities
