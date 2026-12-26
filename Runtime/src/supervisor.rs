@@ -412,8 +412,12 @@ fn run_owned() -> Result<()> {
     };
     let folders: Vec<std::path::PathBuf> =
         copies.iter().map(|c| c.workspace.clone().into()).collect();
+    let attached = crate::attachments::Given::new(temps.primary(), &session.attachments);
     match &mut observer {
-        Some(Observer::Claude(o)) => o.add_dirs(folders.clone()),
+        Some(Observer::Claude(o)) => {
+            o.add_dirs(folders.clone());
+            o.allow(attached.read_rules());
+        }
         Some(Observer::Codex(o)) => o.add_dirs(folders.clone()),
         None => {}
     }
@@ -464,10 +468,8 @@ fn run_owned() -> Result<()> {
             command.env(name, value);
         }
     }
-    let prompt = session
-        .effective_prompt
-        .as_deref()
-        .unwrap_or(&session.title);
+    let instructions = session.effective_prompt.as_ref();
+    let prompt = attached.prompt(instructions.unwrap_or(&session.title));
     let resume = spec["resume"].as_bool() == Some(true);
     let codex = matches!(
         session.integration.as_deref(),
@@ -508,22 +510,22 @@ fn run_owned() -> Result<()> {
             }
             None => anyhow::bail!("This task's agent can't be resumed"),
         }
-    } else if let Some(observer) = &observer {
-        match observer.args(prompt) {
-            Ok(args) => {
+    } else {
+        if codex {
+            command.args(attached.image_args());
+        }
+        match observer.as_ref().map(|observer| observer.args(&prompt)) {
+            Some(Ok(args)) => {
                 command.args(args);
             }
-            Err(_) if session.integration.as_deref() == Some("codex_hooks") => {
+            Some(Err(e)) if !codex => return Err(e),
+            _ if codex => {
                 command.args(["--no-daemon"]);
                 command.args(crate::agent_title::codex_args());
-                command.args(["--", prompt]);
+                command.args(["--", &prompt]);
             }
-            Err(e) => return Err(e),
+            _ => {}
         }
-    } else if codex {
-        command.args(["--no-daemon"]);
-        command.args(crate::agent_title::codex_args());
-        command.args(["--", prompt]);
     }
     if let Some(Observer::Codex(observer)) = &observer {
         for (name, value) in observer.environment() {

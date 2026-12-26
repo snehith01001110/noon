@@ -25,6 +25,7 @@ the app; Noon's hooks are the same for every runtime build (AG-R4a), so their
 trust here and in the app is one (see DEVELOPMENT, the agents tier)."""
 import base64
 import glob
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -35,6 +36,7 @@ import subprocess
 import time
 import unittest
 import uuid
+import zlib
 import test_runtime as runtime
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -206,6 +208,45 @@ class RealAgentTests(unittest.TestCase):
             'id': str(uuid.uuid4()), 'project_id': self.project, 'title': PROMPT, 'provider': provider,
             'program': binary, 'args': [], 'integration': integration}, timeout=60)
         return record
+
+    def sees_attachments(self, provider, binary, integration, prompts, label):
+        """AT2: a task's attachments are seen in its first step: the colour of a picture
+        and a phrase in a text file, neither named in the prompt, and no permission asked."""
+        def chunk(kind, data):
+            return len(data).to_bytes(4, 'big') + kind + data + zlib.crc32(kind + data).to_bytes(4, 'big')
+        red = zlib.compress((b'\0' + b'\xff\0\0' * 64) * 64)
+        header = (64).to_bytes(4, 'big') * 2 + bytes([8, 2, 0, 0, 0])
+        png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', red) + chunk(b'IEND', b'')
+        phrase = f'lantern-{random.randrange(10000, 99999)}'
+        task, listed = str(uuid.uuid4()), []
+        for file, name, kind, content in (('1-picture.png', 'a picture.png', 'image', png),
+                                          ('2-note.txt', 'a note.txt', 'file', f'The phrase is {phrase}\n'.encode())):
+            listed.append(dict(file=file, name=name, kind=kind, size=len(content), sha256=hashlib.sha256(content).hexdigest()))
+            sent = self.client.call('attachment.put', dict(listed[-1], task=task, offset=0, data=base64.b64encode(content).decode()))
+            self.assertTrue(sent['done'])
+        record = self.client.call('session.start', {
+            'id': task, 'project_id': self.project, 'provider': provider, 'program': binary, 'args': [],
+            'integration': integration, 'attachments': listed,
+            'title': 'Name the one colour that fills the attached picture, and the phrase in the attached note. Change no file. '
+                     'Answer with one line of the form colour=COLOUR;phrase=PHRASE'}, timeout=60)
+        agent = Agent(self, record, label)
+        answer = re.compile(rf'colou?r=(pure|bright)?red;phrase={phrase}', re.I)
+        done = agent.run(lambda s: answer.search(flat(agent.raw)) and s.get('agent_state') == 'review', prompts, 150)
+        agent.save(label)
+        self.assertIsNotNone(done, f'no answer with both: {agent.states}\n{agent.screen()[-2000:]}')
+        self.assertNotRegex(flat(agent.raw), r'(?i)Doyouwantto|Wouldyouliketorun|Allowreading')
+        self.stopped(agent, Path(self.state(task)['workspace']), label + '-stopped')
+
+    def test_claude_code_sees_its_attachments(self):
+        binary = program('claude')
+        self.assertTrue(binary, 'claude is not on PATH')
+        trust = [p for p in self.claude_prompts('nothing') if p[2] == 'trust']
+        self.sees_attachments('Claude Code', binary, 'claude_hooks', trust, 'claude-attachments')
+
+    def test_codex_sees_its_attachments(self):
+        binary = guarded('codex', self.root / 'agents')
+        self.assertTrue(binary, 'codex is not on PATH')
+        self.sees_attachments('Codex', binary, 'codex_hooks', self.CODEX_PROMPTS, 'codex-attachments')
 
     def activity(self):
         events, cursor = [], None

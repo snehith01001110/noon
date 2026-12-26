@@ -17,6 +17,7 @@ from unittest import mock
 
 import leftover_audit
 import test_agent_options as options
+import test_codex_activity as codex
 import test_runtime as runtime
 
 PNG = b'\x89PNG\r\n\x1a\n' + bytes(range(256)) * 40
@@ -255,6 +256,78 @@ class AttachmentTests(unittest.TestCase):
         self.assertFalse(self.uploads(old).exists())
         self.assertTrue(self.uploads(new).exists())
         self.nothing_left()
+
+    # AT2: what each agent is given.
+    argv = options.AgentOptionsTests.argv
+    fake_provider = codex.CodexActivityTests.fake_provider
+
+    def told(self, task, files):
+        """The block after the instructions; its paths are the agent's own TMPDIR's."""
+        folder = f'/tmp/noon-tmp-{os.geteuid()}/{task}/attachments'
+        self.assertEqual(os.path.realpath(folder), os.path.realpath(self.folder(task)))
+        (image, _), (log, _) = files
+        return folder, ('\n\nAttached files (Noon saved these copies for this task, outside the repository; '
+                        'read each one before you start):\n'
+                        f'1. {folder}/{image["file"]} (image; was "{image["name"]}")\n'
+                        f'2. {folder}/{log["file"]} (file, 787 KB; was "{log["name"]}")')
+
+    def sent(self, **more):
+        files = self.two()
+        start = self.params([a for a, _ in files], **more)
+        for attachment, content in files:
+            self.send(start['id'], attachment, content)
+        return start, files
+
+    def test_claude_code_is_told_and_may_read_them(self):
+        for tools in (True, False):
+            with self.subTest(tools=tools):
+                start, files = self.sent(agent_options=['--model', 'opus', '--effort', 'high'], agent_tools=tools)
+                task = self.client.call('session.start', start)['id']
+                self.wait_state(task, {'running'})
+                folder, block = self.told(task, files)
+                argv = self.argv(task)
+                self.assertEqual(argv[:4], start['agent_options'])
+                self.assertEqual(argv[-2:], ['--', start['title'] + block])
+                rules = (['mcp__noon__*'] if tools else []) + [f'Read(/{folder}/**)', f'Read(/{os.path.realpath(folder)}/**)']
+                at = argv.index('--allowedTools') + 1
+                self.assertEqual(argv[at:-2], rules)
+                self.assertNotIn('--add-dir', argv)
+                # The record keeps the instructions as the user wrote them.
+                self.assertEqual(self.sessions()[task]['title'], start['title'])
+                self.assertNotIn('effective_prompt', self.sessions()[task])
+                self.finish(task)
+                self.client.call('session.resume', {'id': task})
+                resumed = self.argv(task, 2)
+                at = resumed.index('--allowedTools') + 1
+                self.assertEqual(resumed[at:-2], rules)
+                self.assertEqual(resumed[-2], '--resume')
+                self.finish(task)
+
+    def test_codex_gets_images_as_images_and_every_path(self):
+        fake = self.fake_provider()
+        kept = fake.with_suffix('.argv')
+        for integration, hooks in (('codex_hooks', True), ('codex_terminal', False)):
+            with self.subTest(integration=integration):
+                kept.unlink(missing_ok=True)
+                start, files = self.sent(agent_options=['--model', 'gpt-5.5'])
+                start.update(provider='Codex', program=str(fake), integration=integration)
+                task = self.client.call('session.start', start)['id']
+                self.wait_state(task, {'running'})
+                self.until(lambda: kept.exists() and kept.read_text(), 'the agent started')
+                folder, block = self.told(task, files)
+                argv = json.loads(kept.read_text())
+                self.assertEqual(argv[:4], ['--model', 'gpt-5.5', f'--image={folder}/{files[0][0]["file"]}', '--no-daemon'])
+                self.assertEqual(argv[-2:], ['--', start['title'] + block])
+                self.assertEqual([a for a in argv if a.startswith(('--image', '-i'))], argv[2:3])
+                self.assertEqual(any(a.startswith('hooks.') for a in argv), hooks)
+                self.finish(task)
+                kept.unlink()
+                self.client.call('session.resume', {'id': task})
+                self.until(lambda: kept.exists() and kept.read_text(), 'the agent resumed')
+                resumed = json.loads(kept.read_text())
+                self.assertEqual(resumed[:4], ['resume', '--last', '--model', 'gpt-5.5'])
+                self.assertFalse([a for a in resumed if a.startswith('--image') or 'Attached files' in a])
+                self.finish(task)
 
     def test_typing_stays_responsive_during_an_upload(self):
         echo, _ = self.launch('stty -echo; cat')
