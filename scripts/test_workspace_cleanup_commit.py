@@ -25,7 +25,7 @@ class CleanupCommitTests(unittest.TestCase):
     def call_commit(self,r,closed=True,error=False):
         self.client.counter+=1
         self.client.process.stdin.write(json.dumps(dict(version=1,id=str(self.client.counter),method='session.workspace.cleanup.commit',params={'request':r,'external_writers_closed':closed})).encode()+b'\n');self.client.process.stdin.flush()
-        answer=self.client.messages.get(timeout=35)
+        answer=self.client.messages.get(timeout=runtime.PATIENCE*2)
         self.assertIsNotNone(answer);self.assertEqual(answer['id'],str(self.client.counter))
         if error:self.assertIn('error',answer);return answer['error']['message']
         self.assertNotIn('error',answer,answer);return answer['result']
@@ -46,7 +46,7 @@ class CleanupCommitTests(unittest.TestCase):
                     time.sleep(.8)
                     (gitdir/changed_name).write_bytes(b'changed after fresh eligibility')
                     fcntl.flock(lock,fcntl.LOCK_UN)
-                answer=self.client.messages.get(timeout=35)
+                answer=self.client.messages.get(timeout=runtime.PATIENCE*2)
                 self.assertEqual(answer['id'],request_id);self.assertIn('error',answer,answer)
                 self.assertEqual((workspace/'README.md').read_bytes(),original)
                 self.assertTrue((workspace/'.git').exists())

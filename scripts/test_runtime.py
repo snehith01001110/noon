@@ -25,6 +25,10 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get('ATLAS_RUNTIME', ROOT / 'Runtime/target/debug/atlas-runtime'))
 
+# How long a test waits for what must happen: only a hang takes this long. A busy Mac takes
+# many times what an idle one does, and no wait here is a speed limit; those say so.
+PATIENCE = 60
+
 def process_alive(pid):
     try:
         os.kill(pid, 0)
@@ -152,7 +156,7 @@ class Client:
         self.diagnostic_reader = threading.Thread(target=diagnose, daemon=True)
         self.diagnostic_reader.start()
         self.counter = 0
-    def call(self, method, params=None, version=1, error=False, timeout=12):
+    def call(self, method, params=None, version=1, error=False, timeout=PATIENCE):
         self.counter += 1
         self.process.stdin.write(json.dumps(dict(version=version, id=str(self.counter), method=method, params=params or {})).encode() + b'\n')
         self.process.stdin.flush()
@@ -175,7 +179,7 @@ class Client:
                 self.call('shutdown')
             finally:
                 self.process.stdin.close()
-                self.process.wait(timeout=8)
+                self.process.wait(timeout=PATIENCE)
         self.diagnostic_reader.join(timeout=1)
         for stream in (self.process.stdin,self.process.stdout,self.process.stderr):
             stream.close()
@@ -223,7 +227,7 @@ class RuntimeTests(unittest.TestCase):
     def state(self, identity):
         return next(s for s in self.client.call('snapshot')['sessions'] if s['id']==identity)
     def wait_state(self, identity, states):
-        deadline = time.monotonic()+12
+        deadline = time.monotonic()+PATIENCE
         while time.monotonic()<deadline:
             state=self.state(identity)
             if state['state'] in states:

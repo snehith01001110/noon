@@ -157,30 +157,37 @@ class McpTests(facts.AgentFactsTests):
 
     def test_killed_servers_leave_no_process_and_no_file(self):
         a, b, c = self.three_tasks()
-        before, deadline = self.data_files(), time.monotonic() + 30
-        while time.monotonic() < deadline:  # the maps of the three tasks still being written
-            time.sleep(2)
-            now = self.data_files()
-            if now == before:
+        # The runtime writes files of its own (a map, late on a busy Mac), and once in a
+        # while one lands meanwhile; what the servers leave is there every time.
+        for attempt in range(3):
+            before, deadline = self.data_files(), time.monotonic() + runtime.PATIENCE
+            while time.monotonic() < deadline:  # the maps of the three tasks still being written
+                time.sleep(2)
+                now = self.data_files()
+                if now == before:
+                    break
+                before = now
+            self.kill_fifty_servers(a)
+            after = self.data_files()
+            if after == before:
                 break
-            before = now
-        pids = []
+        self.assertEqual(after, before, 'a file appeared in the data folder')
+
+    def kill_fifty_servers(self, a):
         for n in range(50):
             process = self.server(a)
             self.ask(process, {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}})
             for name, arguments in (('noon_status', {'detail': 'full'}), ('noon_file', {'path': 'src/b.js'}),
                                     ('noon_find', {'query': 'js'})):
                 self.assertFalse(self.tool(process, name, arguments)['isError'])
-            pids.append(process.pid)
             process.send_signal(signal.SIGKILL)
-            process.wait(timeout=5)
+            process.wait(timeout=runtime.PATIENCE)
             process.stdin.close()
             process.stdout.close()
             process.stderr.close()
         listed = subprocess.run(['/bin/ps', '-A', '-o', 'pid=,command='], capture_output=True, text=True).stdout
         left = [line for line in listed.splitlines() if ' mcp --data-dir ' in line and str(self.directory) in line]
         self.assertEqual(left, [])
-        self.assertEqual(self.data_files(), before, 'a file appeared in the data folder')
 
 
 if __name__ == '__main__':

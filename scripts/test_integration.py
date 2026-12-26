@@ -665,7 +665,7 @@ class IntegrationMergeTests(unittest.TestCase):
         self.hook(name, f'ps -o pgid= -p $$ > "{self.root}/{name}.pgid"; sleep 60')
         return self.root/f'{name}.pgid'
 
-    def wait_for(self, path, timeout=20):
+    def wait_for(self, path, timeout=runtime.PATIENCE):
         deadline = time.monotonic() + timeout
         while not (path.exists() and path.read_text().strip()) and time.monotonic() < deadline:
             time.sleep(.02)
