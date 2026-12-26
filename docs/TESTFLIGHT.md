@@ -138,7 +138,7 @@ manifest. Both production relay services send warnings to persistent, rotating s
 Warnings can include abbreviated endpoint IDs. The spare host also logs blocked connection
 addresses at the firewall. The relay has no per-connection access log or metrics listener.
 Confirm the final App Store Connect declarations before submission. Older Macs may use n0's
-public relays. Complete the encryption declaration in AS6 for the countries chosen in AS1.
+public relays. The app's Info.plist answers the encryption question ("Your declarations", above).
 The maintainer enters EU trader status if distributing in the EU.
 
 Proposed answers for [Apple's age-rating questionnaire][apple-age]. The terminal displays
