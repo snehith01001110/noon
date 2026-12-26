@@ -16,8 +16,9 @@ use std::time::{Duration, Instant};
 
 /// Starts kept for `starts.recent`.
 pub(crate) const KEPT: usize = 20;
-/// How long a ready task keeps the next checkout in its repository waiting.
-const LAUNCH_TURN: Duration = Duration::from_secs(30);
+/// How long a ready task keeps the next checkout in its repository waiting: longer than
+/// a checkout that already runs may take (45 s), which it waits for itself.
+const LAUNCH_TURN: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Phase {
@@ -113,6 +114,8 @@ struct Clock {
     together: usize,
     phases: Vec<(Phase, Duration)>,
     doing: Doing,
+    /// When its agent was next to start: its launch began, or its setup ended.
+    ready: Instant,
     /// The supervisor waits for the project's lock before it launches (SK2b).
     launch_waiting: bool,
     /// PL3: its setup failed and waits for Run Again or Start the Agent Anyway.
@@ -142,6 +145,7 @@ impl StartTimes {
                 together,
                 phases: Vec::new(),
                 doing: Doing::Checkout,
+                ready: began,
                 launch_waiting: false,
                 setup: None,
             },
@@ -159,6 +163,7 @@ impl StartTimes {
     pub(crate) fn doing(&mut self, id: &str, doing: Doing) {
         if let Some(clock) = self.clocks.get_mut(id) {
             clock.doing = doing;
+            clock.ready = Instant::now();
             clock.launch_waiting = false;
         }
     }
@@ -174,7 +179,7 @@ impl StartTimes {
     pub(crate) fn launches_next(&self, id: &str) -> bool {
         self.clocks.get(id).is_some_and(|clock| match clock.doing {
             Doing::Checkout => clock.phases.iter().any(|(p, _)| *p == Phase::Waiting),
-            Doing::Agent => clock.last.elapsed() < LAUNCH_TURN,
+            Doing::Agent => clock.ready.elapsed() < LAUNCH_TURN,
             Doing::Copies | Doing::Setup => false,
         })
     }
@@ -189,6 +194,7 @@ impl StartTimes {
             } else {
                 Doing::Setup
             };
+            clock.ready = Instant::now();
             clock.setup = (state == "failed")
                 .then(|| json!({"state": state, "exit_code": exit_code, "timed_out": timed_out}));
         }
@@ -302,8 +308,14 @@ mod tests {
         assert!(times.launches_next("t1"));
         times.setup("t1", "running", None, false);
         assert!(!times.launches_next("t1"), "a setup can take minutes");
+        // A setup longer than a turn: the turn counts from its end.
+        let long_ago = Instant::now() - LAUNCH_TURN * 2;
+        let clock = times.clocks.get_mut("t1").unwrap();
+        (clock.last, clock.ready) = (long_ago, long_ago);
         times.setup("t1", "done", None, false);
         assert!(times.launches_next("t1"));
+        times.clocks.get_mut("t1").unwrap().ready = long_ago;
+        assert!(!times.launches_next("t1"), "a stuck launch lets others go");
         times.finish("t1", None);
         assert!(!times.launches_next("t1") && !times.launches_next("unknown"));
     }

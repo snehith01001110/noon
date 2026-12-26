@@ -117,6 +117,8 @@ pub fn create() -> Result<()> {
     let mut input = BufReader::new(std::io::stdin());
     let frame = crate::protocol::read_frame(&mut input)?.context("missing workspace request")?;
     let request: Value = serde_json::from_slice(&frame)?;
+    // Listened to from here on, so that nothing below misses a word.
+    let hold = held_by(input, request["hold"] == true);
     let repo = request["repo"].as_str().context("missing repository")?;
     let target = PathBuf::from(request["workspace"].as_str().context("missing workspace")?);
     let branch = request["branch"].as_str().context("missing branch")?;
@@ -131,7 +133,6 @@ pub fn create() -> Result<()> {
     // waits its turn (other work holds it), then waits.
     let mut out = std::io::stdout();
     // #187: nor while a ready task of this repository is about to launch.
-    let hold = held_by(input, request["hold"] == true);
     let immediate = if hold.load(Ordering::SeqCst) {
         Err(iso_code::WorktreeError::StateLockContention { timeout_ms: 0 }.into())
     } else {
