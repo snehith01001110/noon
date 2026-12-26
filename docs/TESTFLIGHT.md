@@ -22,8 +22,9 @@ The home-screen name stays "Noon" whatever the store's name is.
 
 ## Your declarations
 
-- **Encryption** (asked for each build). The app uses standard published algorithms
-  (TLS 1.3 and QUIC, through iroh) in addition to Apple's own. Leave France out of the
+- **Encryption** (answered NO in the app's Info.plist, so it isn't asked for each build).
+  The app uses standard published algorithms (TLS 1.3 and QUIC, through iroh) in addition
+  to Apple's own. Leave France out of the
   app's countries for now: offering it there with this needs a French declaration.
   Apple also says a yearly self-classification report to the U.S. government may be due.
 - **App privacy: declare Device ID,** for App Functionality, not linked to the user, not
@@ -137,7 +138,7 @@ manifest. Both production relay services send warnings to persistent, rotating s
 Warnings can include abbreviated endpoint IDs. The spare host also logs blocked connection
 addresses at the firewall. The relay has no per-connection access log or metrics listener.
 Confirm the final App Store Connect declarations before submission. Older Macs may use n0's
-public relays. Complete the encryption declaration in AS6 for the countries chosen in AS1.
+public relays. The app's Info.plist answers the encryption question ("Your declarations", above).
 The maintainer enters EU trader status if distributing in the EU.
 
 Proposed answers for [Apple's age-rating questionnaire][apple-age]. The terminal displays

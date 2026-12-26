@@ -40,11 +40,14 @@ Follow the systemd steps below with `public.toml` installed as
 contact. The public profile needs no token, so any iroh client can reach a relay.
 Noon's pairing still controls who can connect to a Mac.
 
-- From an independent monitoring host, run `check-relay.sh <hostname> <path/to/noon-phone-gateway>`
-  for each public relay. This checks HTTPS and connects as a token-free client.
-  Alert on consecutive failures per host so one failed relay is visible while
-  the other still serves phones. Use the provider's host-level egress counters
-  and alerts before the included transfer is used up.
+- Every hour the "Relays" workflow (`.github/workflows/relays.yml`) runs
+  `check-relay.sh <hostname> <path/to/noon-phone-gateway>` for each public relay from
+  GitHub's machines: HTTPS, then a connection as a token-free client. Three failures in
+  a row fail that relay's job, so one failed relay is visible while the other still
+  serves phones, and GitHub emails the maintainer. Runs can start late, and GitHub
+  stops scheduled workflows after 60 days without activity in the repository.
+- Set the provider's own alerts on each host's outbound traffic, before the included
+  transfer is used up.
 - The profile limits each client to 256 KiB/s sustained and a 1 MiB burst.
   At 40 KiB/s, a relay-only terminal streaming eight hours a day would use about
   33 GiB in 30 days before overhead. A single client at the full limit could use

@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- The maintainer's answer to Apple (docs/TESTFLIGHT.md, "Your declarations"): only
+	     standard published encryption, and the app isn't offered in France. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Use Face ID to unlock Noon and protect your tasks and terminals.</string>
 	<key>CFBundleURLTypes</key>

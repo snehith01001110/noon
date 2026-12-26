@@ -1,0 +1,48 @@
+name: Relays
+# Every hour, from outside both hosts: does each of Noon's public relays answer, and does it
+# take a client without a token? GitHub emails the maintainer when a scheduled run fails.
+# See deploy/relay/README.md, "Noon's production pair".
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.host }}
+    strategy:
+      fail-fast: false  # one relay down still says how the other is
+      matrix:
+        host: [relay.thenoonlight.com, relay2.thenoonlight.com]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUST: 1.94.1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: built
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: gateway
+          key: gateway-${{ runner.os }}-${{ hashFiles('noon-phone/link/**', '.github/workflows/relays.yml') }}
+      - name: The Mac's gateway
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install "$RUST" --profile minimal
+          cargo "+$RUST" build --locked --release --manifest-path noon-phone/link/Cargo.toml --bin noon-phone-gateway
+          mkdir -p gateway
+          cp noon-phone/link/target/release/noon-phone-gateway gateway/
+      - name: The relay
+        env:
+          HOST: ${{ matrix.host }}
+        run: |
+          # Three failures in a row, two minutes apart: a blip isn't an alert.
+          for try in 1 2 3; do
+            timeout 60 deploy/relay/check-relay.sh "$HOST" gateway/noon-phone-gateway && exit 0
+            [ "$try" = 3 ] || sleep 120
+          done
+          echo "::error::$HOST failed three checks in a row"
+          exit 1

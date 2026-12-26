@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The iPhone app's build and its upload to TestFlight, on GitHub's Macs (iphone.yml;
+"""The iPhone app's build and its upload to App Store Connect, on GitHub's Macs (iphone.yml;
 docs/RELEASE_PACKAGING.md, "The iPhone app's release").
 
   iphone_build.py archive VERSION BUILD           → build/iphone/Noon.xcarchive.tar, unsigned
@@ -37,6 +37,21 @@ PARTS = (('PlugIns/NoonCard.appex', f'{BUNDLE}.card', 'NoonExtension', 'IPHONE_P
          ('.', BUNDLE, 'NoonPhone', 'IPHONE_PROFILE_APP'))
 # The rest of the secrets: the certificate with its key, and what the upload signs in with.
 SECRETS = ('IPHONE_CERTIFICATE', 'IPHONE_CERTIFICATE_PASSWORD', 'APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER')
+# Private calls that iroh's sockets make when built for speed: the App Store refuses them.
+PRIVATE = (b'sendmsg_x', b'recvmsg_x')
+# What Apple wants a reason for in PrivacyInfo.xcprivacy: the symbols and Objective-C methods
+# of its list (NSPrivacyAccessedAPIType), and the categories of which one must be declared.
+ATTRIBUTES = 'getattrlist fgetattrlist getattrlistat'
+REASONS = (
+    (('FileTimestamp',), 'stat fstat fstatat lstat getattrlistbulk NSFileCreationDate NSFileModificationDate '
+     'NSURLContentModificationDateKey NSURLCreationDateKey fileModificationDate'),
+    (('FileTimestamp', 'DiskSpace'), ATTRIBUTES),
+    (('SystemBootTime',), 'mach_absolute_time systemUptime'),
+    (('DiskSpace',), 'statfs statvfs fstatfs fstatvfs NSFileSystemFreeSize NSFileSystemSize '
+     'NSURLVolumeAvailableCapacityKey NSURLVolumeAvailableCapacityForImportantUsageKey '
+     'NSURLVolumeAvailableCapacityForOpportunisticUsageKey NSURLVolumeTotalCapacityKey'),
+    (('ActiveKeyboards',), 'activeInputModes'),
+    (('UserDefaults',), 'NSUserDefaults'))
 # Apple's refusals of a build number it already has.
 TAKEN = re.compile(r'previously uploaded|already been (?:used|uploaded)|redundant binary', re.I)
 
@@ -65,6 +80,34 @@ def sha256(path):
 def app_problems(info, version, build, bundle=BUNDLE):
     wanted = {'CFBundleIdentifier': bundle, 'CFBundleShortVersionString': version, 'CFBundleVersion': str(build)}
     return [f'{key} is {info.get(key)}, not {value}' for key, value in wanted.items() if info.get(key) != value]
+
+
+def store_problems(info, bundle=BUNDLE):
+    """The App Store's answers in an Info.plist. iPad support can never be taken back."""
+    problems = [] if info.get('UIDeviceFamily') == [1] else [f'{bundle} is for {info.get("UIDeviceFamily")}, not the iPhone alone']
+    if bundle == BUNDLE and info.get('ITSAppUsesNonExemptEncryption') is not False:
+        problems.append('ITSAppUsesNonExemptEncryption isn\'t NO')
+    return problems
+
+
+def call_problems(name, binary, calls, privacy):
+    """What Apple would refuse in a program: its bytes, the names it calls, its bundle's manifest."""
+    problems = [f'{name} names the private call {call.decode()}' for call in PRIVATE if call in binary]
+    declared = {entry.get('NSPrivacyAccessedAPIType', '').removeprefix('NSPrivacyAccessedAPICategory')
+                for entry in privacy.get('NSPrivacyAccessedAPITypes', []) if entry.get('NSPrivacyAccessedAPITypeReasons')}
+    for categories, listed in REASONS:
+        if declared.isdisjoint(categories) and (used := sorted(calls.intersection(listed.split()))):
+            problems.append(f'{name} uses {", ".join(used)}, but its PrivacyInfo.xcprivacy gives no reason for {" or ".join(categories)}')
+    return problems
+
+
+def called(symbols, methods):
+    """The names in `nm -u -j`'s and `otool -v -s __TEXT __objc_methname`'s words."""
+    names = ({line.strip().removeprefix('_') for line in symbols.splitlines()}
+             | {line.split()[-1] for line in methods.splitlines() if line.strip()})
+    # The class, or SwiftUI's @AppStorage, which reaches it without naming the class.
+    settings = any('NSUserDefaults' in name or '7SwiftUI10AppStorageV' in name for name in names)
+    return names | ({'NSUserDefaults'} if settings else set())
 
 
 def group_problems(rights, name):
@@ -119,6 +162,28 @@ def read_profile(path):
     return plistlib.loads(done.stdout)
 
 
+def inspect(app):
+    """Every program in the app, against the App Store's rules."""
+    problems = []
+    for folder, bundle, _, _ in PARTS:
+        problems += store_problems(plistlib.loads((app / folder / 'Info.plist').read_bytes()), bundle)
+    programs = 0
+    for file in sorted(path for path in app.rglob('*') if path.is_file() and not path.is_symlink()):
+        binary = file.read_bytes()
+        if binary[:4] not in (b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe'):
+            continue
+        programs += 1
+        # Apple reads the manifest of the bundle a program is in; the app's doesn't speak for the others.
+        privacy = file.parent / 'PrivacyInfo.xcprivacy'
+        calls = called(run('xcrun', 'nm', '-u', '-j', file, quiet=True),
+                       run('xcrun', 'otool', '-X', '-v', '-s', '__TEXT', '__objc_methname', file, quiet=True))
+        problems += call_problems(str(file.relative_to(app)), binary, calls,
+                                  plistlib.loads(privacy.read_bytes()) if privacy.exists() else {})
+    if programs < len(PARTS):
+        problems.append(f'only {programs} programs to look at, not {len(PARTS)}')
+    return problems
+
+
 # The two jobs
 
 def archive(version, build):
@@ -136,6 +201,8 @@ def archive(version, build):
     for folder, bundle, _, _ in PARTS:
         info = OUT / 'Noon.xcarchive/Products/Applications/Noon.app' / folder / 'Info.plist'
         problems += app_problems(plistlib.loads(info.read_bytes()), version, build, bundle)
+    # Here too, so that a refusal comes before the user is asked to approve.
+    problems += inspect(OUT / 'Noon.xcarchive/Products/Applications/Noon.app')
     if problems:
         raise Stop('; '.join(problems))
     packed = OUT / 'Noon.xcarchive.tar'
@@ -221,12 +288,12 @@ def sign(packed, version, build, keys, private, keychain, before):
 
 
 def look(package, version, build):
-    """What Apple would get: the version, the signature and what each part may do."""
+    """What Apple would get: the version, the signature, what each part may do and what it calls."""
     inside = OUT / 'package'
     run('ditto', '-x', '-k', package, inside)
     app = inside / 'Payload/Noon.app'
     run('codesign', '--verify', '--strict', '--deep', app)
-    problems = []
+    problems = inspect(app)
     for part, bundle, name, _ in PARTS:
         problems += app_problems(plistlib.loads((app / part / 'Info.plist').read_bytes()), version, build, bundle)
         rights = subprocess.run(['codesign', '-d', '--entitlements', '-', '--xml', str(app / part)], capture_output=True).stdout
@@ -253,7 +320,7 @@ def send(package, version, build, keys, private, rehearsal):
         if done.returncode or not re.search(r'\b(?:SUCCEEDED with|(?:Upload|Verify) succeeded\.|No errors (?:uploading|validating))', done.stdout):
             raise Stop(f'altool {what} didn\'t say it succeeded: read its words above')
     said = (f'Rehearsal: {version} ({build}) is signed and Apple accepts it; nothing was sent' if rehearsal
-            else f'{version} ({build}) is with Apple; TestFlight has it once processed')
+            else f'{version} ({build}) is with Apple; once processed it is in TestFlight and can be chosen for the App Store')
     print(said)
     if 'GITHUB_STEP_SUMMARY' in os.environ:
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
