@@ -146,6 +146,16 @@ public enum TaskAttachments {
     }
     /// AT4: a file dropped on the user's own terminal of another computer.
     public static func notOnHost(_ host: String) -> String { "Files on this Mac can’t be dropped in a terminal on \(host)." }
+    /// AT4: files that never arrived, by name (three at most).
+    public static func notAdded(_ names: [String], why: String) -> String {
+        let shown = names.prefix(3).map { "“\(shownName($0))”" }.joined(separator: ", ")
+        let all = names.count > 3 ? "\(shown) and \(names.count - 3) more" : shown
+        return "\(all) \(names.count == 1 ? "wasn’t" : "weren’t") added: \(why)"
+    }
+    /// AT4: files saved for the task whose agent can't take their paths yet.
+    public static func waiting(_ names: [String], why: String) -> String {
+        "\(names.count == 1 ? "“\(shownName(names[0]))” is" : "\(names.count) files are") saved. \(why) Noon adds the path when it can."
+    }
     /// AT4: a file that arrived but couldn't be named to the agent.
     public static func notPasted(_ name: String, path: String, why: String) -> String {
         "“\(shownName(name))” is saved for the task but not in its message: \(why) It’s at \(path)"

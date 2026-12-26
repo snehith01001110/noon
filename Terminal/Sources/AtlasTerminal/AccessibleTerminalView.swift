@@ -32,6 +32,8 @@ final class AccessibleTerminalView: TerminalView {
     func canDrop(_ pasteboard: NSPasteboard) -> Bool { takesFiles() && files?.drops(pasteboard) == true }
     func drop(_ pasteboard: NSPasteboard) -> Bool {
         guard canDrop(pasteboard) else { return false }
+        // Now, not when the files have arrived: the user may be typing elsewhere by then.
+        window?.makeFirstResponder(self)
         onFiles?(pasteboard)
         return true
     }

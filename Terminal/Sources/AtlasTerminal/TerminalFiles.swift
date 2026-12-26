@@ -7,8 +7,8 @@ public struct TerminalFiles {
     public let terminalID: String
     /// To be read before the handler returns: a drop's is gone afterwards.
     public let pasteboard: NSPasteboard
-    /// Says over that terminal what became of them.
-    public let say: @MainActor (String) -> Void
+    /// Says over that terminal what became of them; false when it isn't on screen.
+    public let say: @MainActor (String) -> Bool
 }
 
 /// AT4: what a registry's terminals take besides text, and who handles it.

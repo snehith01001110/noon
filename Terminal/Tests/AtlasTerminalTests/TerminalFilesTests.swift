@@ -16,9 +16,9 @@ import Testing
         let registry = TerminalRegistry(); defer { registry.dispose() }
         let transport = FixtureTransport()
         let early = registry.presentation(identity: transport, transport: transport, sessionID: "early", state: .running)
-        var taken: [String] = []
+        var taken: [String] = [], told: [Bool] = []
         registry.files = TerminalFileHandler(types: [.fileURL, .png], drops: { $0.availableType(from: [.fileURL, .png]) != nil },
-                                             pastes: { $0.availableType(from: [.png]) != nil }, take: { taken.append($0.terminalID); $0.say("ok") })
+                                             pastes: { $0.availableType(from: [.png]) != nil }, take: { taken.append($0.terminalID); told.append($0.say("ok")) })
         let late = registry.presentation(identity: transport, transport: transport, sessionID: "late", state: .running)
         let file = board { $0.writeObjects([URL(fileURLWithPath: "/tmp/a file.txt") as NSURL]) }
         let picture = board { _ = $0.setData(Data([1]), forType: .png) }
@@ -32,6 +32,8 @@ import Testing
             view.paste(self, from: picture)
         }
         #expect(taken == ["early", "early", "late", "late"])
+        // Neither is on screen, so what was said wasn't seen, and the app is told so.
+        #expect(told == [false, false, false, false])
         #expect(transport.inputs.isEmpty)
         // Nothing reads them once the program has ended.
         late.update(state: .exited)

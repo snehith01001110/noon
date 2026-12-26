@@ -202,16 +202,21 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
         try await fixture.wait("the agent's input") { shown.terminalView.getTerminal().bracketedPasteMode }
     }
     var said: [String] = []
-    func give(_ id: String) { handler.take(TerminalFiles(terminalID: id, pasteboard: board, say: { said.append($0) })) }
+    var shown = true
+    func give(_ id: String) {
+        handler.take(TerminalFiles(terminalID: id, pasteboard: board, say: { if shown { said.append($0) }; return shown }))
+    }
+    // The app's polling, which this store doesn't run.
+    let polling = Task { while !Task.isCancelled { try? await store.local.refresh(); try? await Task.sleep(for: .milliseconds(100)) } }
+    defer { polling.cancel() }
+    func ready(_ id: String) async throws {
+        try await fixture.wait("the agent's start") { store.record(id).map { $0.state == .running && $0.agentState != nil && $0.agentState != "connecting" } == true }
+    }
     let folder = fixture.data.appendingPathComponent("task-temp/\(task)/attachments")
     let picture = try fixture.write("shot 9.png", try image(.png)), note = try fixture.write("a note.txt", Data("a note".utf8))
     let missing = fixture.files.appendingPathComponent("missing.txt")
 
-    let end = Date().addingTimeInterval(20)
-    while ![task, plain].allSatisfy({ store.record($0)?.state == .running }), Date() < end {
-        try await store.local.refresh()
-        try await Task.sleep(for: .milliseconds(50))
-    }
+    try await ready(task); try await ready(plain)
 
     // Text, and a copied file's name, are the terminal's to paste; a picture alone isn't.
     put { board.writeObjects([note as NSURL]) }
@@ -267,9 +272,73 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
     put { board.setData(png + Data([1]), forType: .png) }
     give(task)
     try await fixture.wait("the refusal") { store.terminalFiles.isEmpty }
-    try check(said.last == "The connection was lost", "said: \(said)")
+    try check(said.last == TaskAttachments.notAdded(["Pasted image.png"], why: "The connection was lost"), "said: \(said)")
+    // With the terminal gone from the screen it is an alert, with every file's name.
+    said = []; shown = false
+    put { board.writeObjects([picture as NSURL, note as NSURL]) }
+    give(task)
+    try await fixture.wait("the second refusal") { store.terminalFiles.isEmpty }
+    try check(store.runtimeError == TaskAttachments.notAdded(["shot 9.png", "a note.txt"], why: "The connection was lost"), "the alert: \(store.runtimeError ?? "none")")
+    store.runtimeError = nil; shown = true
     try check(try typed(task).isEmpty, "it was pasted: \((try? typed(task)).debugDescription)")
     try fixture.set("{}")
+
+    // Behind Claude Code's first dialog the paste marks are on, but nothing is pasted yet.
+    TerminalFileQueue.quiet = .milliseconds(300)
+    let hold = fixture.root.appendingPathComponent("hold"), known = Set(store.liveSessions.map(\.id))
+    try Data().write(to: hold)
+    let project = store.record(task)!.projectID
+    store.composerText.text = "held"
+    store.sendTask(from: .box, agent: store.taskAgent(projectID: project), title: "held", projectID: UUID(uuidString: project)!) {}
+    try await fixture.wait("the held task") { store.liveSessions.contains { !known.contains($0.id) && $0.state == .running } }
+    let held = store.liveSessions.first { !known.contains($0.id) }!.id
+    try await open(held)
+    said = []; try fixture.clearLog()
+    put { board.writeObjects([note as NSURL, picture as NSURL]) }
+    give(held)
+    try await fixture.wait("both files saved") { store.terminalFiles[held]?.saved.count == 2 && said.count == 2 }
+    try check(said[1].contains("still starting") && said[1].contains("saved"), "said: \(said)")
+    try check(try typed(held).isEmpty, "a path went into the dialog: \((try? typed(held)).debugDescription)")
+    try FileManager.default.removeItem(at: hold)
+    try await fixture.wait("the pastes") { store.terminalFiles.isEmpty }
+    try check(try typed(held) == pasted([path(held, "1-a_note.txt"), path(held, "2-shot_9.png")]), "typed: \((try? typed(held)).debugDescription)")
+
+    // On a host a terminal that isn't shown takes nothing: the path waits until it is again.
+    let client = store.local.client!
+    store.terminalRegistry.dispose(client: client, sessionID: held)
+    let remote = store.terminalRegistry.presentation(identity: client, transport: RuntimeTerminalTransport(client, instance: 0),
+                                                     sessionID: held, state: .running, attachedOnly: true)
+    let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 640, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let first = TerminalHostView(frame: window.contentView!.bounds)
+    window.contentView = first
+    window.orderFront(nil)
+    first.bind(remote)
+    try await fixture.wait("the host's terminal") { remote.terminalView.getTerminal().bracketedPasteMode }
+    said = []; try fixture.clearLog()
+    put { board.writeObjects([picture as NSURL]) }
+    give(held)
+    remote.detach(from: first)
+    try await fixture.wait("the file, waiting") { store.terminalFiles[held]?.saved.count == 1 && said.count == 2 }
+    try check(try typed(held).isEmpty, "pasted unseen: \((try? typed(held)).debugDescription)")
+    let second = TerminalHostView(frame: first.bounds)
+    window.contentView = second
+    second.bind(remote)
+    try await fixture.wait("its paste") { store.terminalFiles.isEmpty }
+    try check(try typed(held) == pasted([path(held, "2-shot_9.png")]), "typed: \((try? typed(held)).debugDescription)")
+
+    // One whose agent never takes it: said with where it is.
+    remote.detach(from: second)
+    TerminalFileQueue.patience = .milliseconds(500)
+    put { board.writeObjects([note as NSURL]) }
+    give(held)
+    try await fixture.wait("the end of waiting") { store.terminalFiles.isEmpty }
+    let told = store.runtimeError ?? "none"
+    try check(told.contains("“a note.txt” is saved") && told.contains("/attachments/1-a_note.txt"), "the alert: \(told)")
+    store.runtimeError = nil
+    TerminalFileQueue.patience = .seconds(600)
+
     let left = (try? FileManager.default.contentsOfDirectory(atPath: AttachmentFiles.folder.path)) ?? []
     try check(left.isEmpty, "Noon's own folder kept \(left)")
     print("PASS a started task: files dropped and a picture pasted, their paths in its input, nothing sent")
@@ -387,7 +456,7 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
     try check(!chips.isSending && chips.items.count == 1 && store.composerText.text == "too old", "it was sent")
     try check(try fixture.requests("attachment.put").isEmpty && fixture.requests("draft.save").isEmpty && fixture.requests("session.start").isEmpty, "it was asked")
     var said: [String] = []
-    store.terminalRegistry.files!.take(TerminalFiles(terminalID: session.id, pasteboard: .init(name: .init("noon-test-none")), say: { said.append($0) }))
+    store.terminalRegistry.files!.take(TerminalFiles(terminalID: session.id, pasteboard: .init(name: .init("noon-test-none")), say: { said.append($0); return true }))
     try check(said == [TaskAttachments.laterUnavailable(host: nil)], "an old one took a later file: \(said)")
     print("PASS a computer that can't take attachments is told apart before anything is sent")
 }
@@ -419,10 +488,22 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
         UserDefaults.standard.synchronize()
         exit(failed ? 1 : 0)
     }
-    /// A repository with one commit, and an agent that only waits.
+    /// A repository with one commit, and an agent that takes pastes, says through its hooks
+    /// that it started (not while `hold` exists, as behind Claude Code's first dialog), and waits.
     static func prepare(_ root: URL) throws {
         let agent = root.appendingPathComponent("claude-code")
-        try Data("#!/bin/sh\nprintf '\\033[?2004h> '\nexec cat\n".utf8).write(to: agent)
+        try Data("""
+        #!/usr/bin/python3
+        import json, os, pathlib, subprocess, sys, time
+        print('\\x1b[?2004h> ', end='', flush=True)
+        while pathlib.Path('\(root.path)/hold').exists(): time.sleep(.05)
+        plugin = pathlib.Path(sys.argv[sys.argv.index('--plugin-dir') + 1])
+        hooks = json.loads((plugin / 'hooks/hooks.json').read_text())['hooks']
+        event = dict(hook_event_name='SessionStart', source='startup', session_id=sys.argv[sys.argv.index('--session-id') + 1])
+        subprocess.run(hooks['SessionStart'][0]['hooks'][0]['command'], shell=True, input=json.dumps(event).encode(), stdout=subprocess.DEVNULL)
+        os.execvp('cat', ['cat'])
+
+        """.utf8).write(to: agent)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: agent.path)
         let repository = root.appendingPathComponent("repository")
         try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)

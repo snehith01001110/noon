@@ -149,6 +149,18 @@ impl Server {
         self.file_writes.contains_key(&key(task))
     }
 
+    /// A save's worker ended. AT4: one of a task's files can leave an earlier, unfinished
+    /// upload to delete.
+    pub(super) fn file_written(&mut self, key: &str, response: Response) {
+        if let Some(write) = self.file_writes.remove(key) {
+            let _ = write.thread.join();
+        }
+        if key.starts_with("attachment:") {
+            self.discards.look_again();
+        }
+        self.reply(response);
+    }
+
     /// Before a start is saved, or made to wait: its files are all here.
     pub(super) fn attachments_arrived(&self, task: &str, list: &[Attachment]) -> Result<()> {
         if !list.is_empty() && self.file_writes.contains_key(&key(task)) {

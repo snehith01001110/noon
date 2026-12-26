@@ -2816,12 +2816,7 @@ pub fn run() -> Result<()> {
                 server.own_git_write(&id, crate::git_writing::settle().as_millis() as i64);
                 server.reply(response);
             }
-            Ok(Message::FileWrite(key, response)) => {
-                if let Some(write) = server.file_writes.remove(&key) {
-                    let _ = write.thread.join();
-                }
-                server.reply(response);
-            }
+            Ok(Message::FileWrite(key, response)) => server.file_written(&key, response),
             Ok(Message::OwnWrite(session, file_id, until, ack)) => {
                 // LM4: the user's save in a task (its watcher keeps it to itself).
                 server

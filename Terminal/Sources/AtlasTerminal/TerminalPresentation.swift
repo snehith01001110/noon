@@ -153,7 +153,11 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         terminalView.takesFiles = { [weak self] in self.map { !$0.disposed && $0.state == .running } ?? false }
         terminalView.onFiles = { [weak self] pasteboard in
             guard let self else { return }
-            files?.take(TerminalFiles(terminalID: sessionID, pasteboard: pasteboard, say: { [weak self] in self?.host?.say($0) }))
+            files?.take(TerminalFiles(terminalID: sessionID, pasteboard: pasteboard, say: { [weak self] in
+                guard let host = self?.host, host.window != nil else { return false }
+                host.say($0)
+                return true
+            }))
         }
         if files != nil { terminalView.files = files }
     }

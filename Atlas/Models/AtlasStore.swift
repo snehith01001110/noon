@@ -302,7 +302,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// Set by Remove All Atlas Data: nothing is written back on the way out.
     private var erasing = false
     var terminalLinkClicks = 0 // TL3
-    var terminalFiles: [String: Task<Void, Never>] = [:] // AT4: each task's last drop
+    var terminalFiles: [String: TerminalFileQueue] = [:] // AT4: by task
     let projectsKey = "atlas.projects.v1"
     let draftsKey = "atlas.drafts.v1"
 
