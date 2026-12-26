@@ -514,7 +514,9 @@ mod tests {
 
     fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        // A space in every path, as in Noon's own task workspaces.
+        let root = dir.path().canonicalize().unwrap().join("with space");
+        std::fs::create_dir(&root).unwrap();
         let (a, b, c) = (root.join("a"), root.join("b"), root.join("c"));
         for repo in [&a, &b, &c] {
             repository(repo);
@@ -702,7 +704,9 @@ mod tests {
         // A shell command reading a workspace file and B's (by a relative path too).
         // A shell looks only in projects' own folders and Noon's task workspaces,
         // never in another worktree elsewhere (`b-tree`).
-        let command = format!("cat a.txt {b}/a.txt ../b/a.txt ../b-tree/a.txt");
+        let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+        let b_file = quote(&format!("{b}/a.txt"));
+        let command = format!("cat a.txt {b_file} ../b/a.txt ../b-tree/a.txt");
         let (inside, places) = shell_reads(&lazy, &command, Some(&f.a_task), &f.a_task);
         assert_eq!(inside.len(), 1);
         assert_eq!(
@@ -713,10 +717,10 @@ mod tests {
             [Checkout::Folder]
         );
         // A redirect into B's folder is an edit there; one into a loose folder is nothing.
-        let loose = f.loose.to_str().unwrap();
+        let loose_file = quote(f.loose.join("l.txt").to_str().unwrap());
         let written = shell_writes(
             &lazy,
-            &format!("echo x > {b}/a.txt; echo y > {loose}/l.txt"),
+            &format!("echo x > {b_file}; echo y > {loose_file}"),
             Some(&f.a_task),
             &f.a_task,
         );
