@@ -144,7 +144,14 @@ pub fn create() -> Result<()> {
     // workspace, which kept the project's other tasks waiting. It runs Git, so not
     // in a folder that has replaced the repository.
     identity.validate_directories()?;
-    let disk = iso_code::Manager::check_owned_disk(&owner)?;
+    let disk = match iso_code::Manager::check_owned_disk(&owner) {
+        Err(error @ iso_code::WorktreeError::AggregateDiskLimitExceeded) => {
+            return Err(error.into())
+        }
+        // Another task's cleanup can make Git's list fail for a moment: then it is
+        // checked under the lock, where nothing changes.
+        checked => checked.ok(),
+    };
     // SK2b: at once if it is free; otherwise the runtime is told this task
     // waits its turn (other work holds it), then waits.
     let mut out = std::io::stdout();
@@ -187,7 +194,10 @@ pub fn create() -> Result<()> {
     identity.validate()?;
     // WL1: iso-code counts no worktree against an owner's workspaces (the limit
     // of 20 counted the user's own worktrees too); Noon frees its own.
-    let (handle, _) = iso_code::Manager::create_owned_checked(owner, disk)?;
+    let (handle, _) = match disk {
+        Some(disk) => iso_code::Manager::create_owned_checked(owner, disk),
+        None => iso_code::Manager::create_owned(owner),
+    }?;
     identity.validate()?;
     let worktree = crate::repository_identity::Worktree::capture(
         &identity,

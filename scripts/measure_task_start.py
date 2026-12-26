@@ -14,8 +14,9 @@ repositories (only their clones) or the user's Noon data.
 
 `--siblings` gives the clone that many more worktrees, each with an ignored build folder
 of `--build-files` files, as other tasks leave them (#187). The column `disk_walk` is the
-part of each checkout in which ISO measured the worktrees, read from Git's own trace: the
-time between the two Git commands ISO runs before and after it.
+part of each checkout in which ISO measured the worktrees while the project's lock was held,
+read from Git's own trace: the time between the two Git commands ISO runs before and after it.
+A creator measures them before it takes the lock, which counts as `waiting`.
 
 Run it with the test environment AGENTS.md's memory names (GIT_TRACE2_* unset)."""
 import argparse
