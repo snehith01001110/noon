@@ -866,7 +866,7 @@ The maintainer's, in App Store Connect:
    is encrypted between the phone and the Mac. The relay sees both IP addresses, the
    device keys and connection times; whose relay it is decides the answer (n0's
    public ones today).
-   The answers and `PrivacyInfo.xcprivacy` (nothing collected) must say the same.
+   The answers and `PrivacyInfo.xcprivacy` (Device ID, for app functionality) must say the same.
 4. **A privacy policy**: `https://thenoonlight.com/privacy/`, in App Store Connect and in
    the app beside Licenses. It must change if Noon runs the default relay itself: it says
    the maintainer receives nothing a relay sees.

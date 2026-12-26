@@ -552,6 +552,8 @@ class PipelineTests(unittest.TestCase):
                                  ('', '0x01 systemUptime'), ('', '0x01 activeInputModes')):
             self.assertEqual(len(build.call_problems('Noon', b'', build.called(symbols, methods), ours)), 1, symbols + methods)
         self.assertEqual(build.call_problems('Noon', b'', {'getattrlist'}, ours), [], 'a reason for file times covers it')
+        storage = build.called('_$s7SwiftUI10AppStorageV12wrappedValuexvg\n', '')
+        self.assertEqual(len(build.call_problems('Noon', b'', storage, {})), 1, '@AppStorage alone')
 
     def test_every_program_in_the_iphone_app_is_looked_at(self):
         build, app = iphone_build, Path(self.folder) / 'Noon.app'

@@ -51,7 +51,7 @@ REASONS = (
      'NSURLVolumeAvailableCapacityKey NSURLVolumeAvailableCapacityForImportantUsageKey '
      'NSURLVolumeAvailableCapacityForOpportunisticUsageKey NSURLVolumeTotalCapacityKey'),
     (('ActiveKeyboards',), 'activeInputModes'),
-    (('UserDefaults',), 'OBJC_CLASS_$_NSUserDefaults'))
+    (('UserDefaults',), 'NSUserDefaults'))
 # Apple's refusals of a build number it already has.
 TAKEN = re.compile(r'previously uploaded|already been (?:used|uploaded)|redundant binary', re.I)
 
@@ -103,8 +103,11 @@ def call_problems(name, binary, calls, privacy):
 
 def called(symbols, methods):
     """The names in `nm -u -j`'s and `otool -v -s __TEXT __objc_methname`'s words."""
-    return ({line.strip().removeprefix('_') for line in symbols.splitlines()}
-            | {line.split()[-1] for line in methods.splitlines() if line.strip()})
+    names = ({line.strip().removeprefix('_') for line in symbols.splitlines()}
+             | {line.split()[-1] for line in methods.splitlines() if line.strip()})
+    # The class, or SwiftUI's @AppStorage, which reaches it without naming the class.
+    settings = any('NSUserDefaults' in name or '7SwiftUI10AppStorageV' in name for name in names)
+    return names | ({'NSUserDefaults'} if settings else set())
 
 
 def group_problems(rights, name):
