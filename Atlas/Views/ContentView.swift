@@ -489,8 +489,10 @@ private struct QuickTaskComposer: View {
             .accessibilityLabel("\(TaskCopiesText.alsoWorksIn) \(names.joined(separator: ", "))\(draft.alsoOff ? ", off for this task" : "")")
         }
     }
+    @State private var dropping = false
+    private var attachments: ComposerAttachments { draft.attachments }
     private var canSendQuickTask: Bool {
-        projectID != nil && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && instructionsProblem == nil
+        projectID != nil && store.attachmentsAllowStart(projectID: projectID) && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && instructionsProblem == nil
             && !store.busy && ready && agent.available
     }
     /// Over the limit the text stays, with a plain message instead of a runtime refusal.
@@ -498,10 +500,12 @@ private struct QuickTaskComposer: View {
     private func sendQuickTask() {
         guard canSendQuickTask else { return }
         let submitted = draft.text
-        store.runTask(agent: agent, title: submitted, projectID: projectID, also: draft.alsoOff ? [] : also.map(\.id)) {
+        store.sendTask(from: .box, agent: agent, title: submitted, projectID: projectID, also: draft.alsoOff ? [] : also.map(\.id)) {
             if draft.text == submitted { draft.text = "" }
+            draft.alsoOff = false
         }
-        draft.alsoOff = false
+        // With files the start comes later, and may not: the choice stays until then.
+        if attachments.isEmpty { draft.alsoOff = false }
     }
     private var placeholder: String {
         if projects.isEmpty { return "Add a project to start a task" }
@@ -515,26 +519,33 @@ private struct QuickTaskComposer: View {
             }
             VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
                 SkillSuggestionList(model: skills)
+                AttachmentChips(attachments: attachments)
                 PromptEditor(text: $draft.text, placeholder: placeholder, canSubmit: canSendQuickTask, focusRequest: draft.focusRequest,
                              onSubmit: sendQuickTask, onHeightChange: { editorHeight = $0 }, onFocusChange: { focused = $0 },
-                             inset: Self.editorInset, hooks: skills.hooks)
+                             inset: Self.editorInset, hooks: skills.hooks,
+                             attaching: AttachmentPasteboard.hooks(attachments) { dropping = $0 }, editable: attachments.sender != .box)
                     .frame(height: editorHeight)
                 HStack(spacing: AtlasTheme.Space.s) {
                     // Fits a narrow sidebar: the agent chip drops its name, then the
                     // project name truncates. Fixed-size chips made the row wider than
                     // the sidebar, which shifted and clipped the whole Tasks list.
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: AtlasTheme.Space.s) { projectChip; agentChip(showsName: true); alsoChip }
-                        HStack(spacing: AtlasTheme.Space.s) { projectChip; agentChip(showsName: false); alsoChip }
-                        HStack(spacing: AtlasTheme.Space.s) { projectChip; agentChip(showsName: false, showsOptions: false); alsoChip }
-                        HStack(spacing: AtlasTheme.Space.s) { projectChip; agentChip(showsName: false, showsOptions: false) }
+                        HStack(spacing: AtlasTheme.Space.s) { projectChip(); agentChip(showsName: true); alsoChip }
+                        HStack(spacing: AtlasTheme.Space.s) { projectChip(); agentChip(showsName: false); alsoChip }
+                        HStack(spacing: AtlasTheme.Space.s) { projectChip(); agentChip(showsName: false, showsOptions: false); alsoChip }
+                        HStack(spacing: AtlasTheme.Space.s) { projectChip(); agentChip(showsName: false, showsOptions: false) }
+                        // The narrowest: the project's letters come before its symbol.
+                        HStack(spacing: AtlasTheme.Space.s) { projectChip(symbol: nil); agentChip(showsName: false, showsOptions: false) }
                     }
+                    AttachButton()
                     Spacer(minLength: 4)
-                    sendButton
+                    if attachments.isSending { AttachmentUploadButton(attachments: attachments) } else { sendButton }
                 }.padding(.horizontal, AtlasTheme.Space.m).padding(.bottom, AtlasTheme.Space.m)
             }
             .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
-            .overlay(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card).strokeBorder(focused ? AtlasTheme.accent.opacity(0.55) : AtlasTheme.line))
+            .overlay(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card).strokeBorder(dropping ? AtlasTheme.accent : focused ? AtlasTheme.accent.opacity(0.55) : AtlasTheme.line))
+            .attachmentDrops(attachments, over: $dropping)
+            AttachmentProblemLine(projectID: projectID)
             if let problem = instructionsProblem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
@@ -558,7 +569,7 @@ private struct QuickTaskComposer: View {
         skills.configure(agent: agent.name, projectKey: key, connection: key.flatMap { store.connection(forProject: $0) })
     }
 
-    private var projectChip: some View {
+    private func projectChip(symbol: String? = "folder") -> some View {
         Menu {
             Picker("Project", selection: Binding(get: { projectID }, set: { selectProject($0) })) {
                 ForEach(projects) { Text($0.name).tag(Optional($0.id)) }
@@ -566,7 +577,7 @@ private struct QuickTaskComposer: View {
             Divider()
             Button("Add Project…") { store.addProject() }
         } label: {
-            ComposerChip(symbol: "folder", title: project?.name ?? "Project", attention: project == nil && !projects.isEmpty)
+            ComposerChip(symbol: symbol, title: project?.name ?? "Project", attention: project == nil && !projects.isEmpty)
         }
         // As wide as its name, truncating when the row is tight (never fixed: a fixed
         // chip overflowed a narrow sidebar), and with no 150 pt slot that left a gap
@@ -655,14 +666,15 @@ private struct QuickTaskComposer: View {
 
 /// A small rounded control under the composer's field (project, agent).
 private struct ComposerChip: View {
-    let symbol: String
+    /// Nil shows only the title.
+    let symbol: String?
     /// Nil shows only the symbol (a narrow sidebar).
     let title: String?
     /// Amber: nothing chosen yet, or the choice can't run.
     var attention = false
     var body: some View {
         HStack(spacing: AtlasTheme.Space.xs) {
-            Image(systemName: symbol).font(.system(size: AtlasTheme.TextSize.footnote, weight: .semibold))
+            if let symbol { Image(systemName: symbol).font(.system(size: AtlasTheme.TextSize.footnote, weight: .semibold)) }
             if let title { Text(title).font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).lineLimit(1).truncationMode(.middle) }
             Image(systemName: "chevron.down").font(.system(size: AtlasTheme.Glyph.xs, weight: .bold)).opacity(0.7)
         }

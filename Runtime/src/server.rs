@@ -87,6 +87,7 @@ enum Message {
 mod hosting;
 // SH4: host metadata and per-runtime agent identities.
 mod after;
+mod attachments;
 mod hosts;
 mod routing;
 // TP0: each loop turn's queue wait and name (crate::health).
@@ -2824,7 +2825,7 @@ pub fn run() -> Result<()> {
                     break;
                 } else if request.method.starts_with("terminal.") {
                     server.terminal(&request, None);
-                } else if server.wait_for_output(&request, None) {
+                } else if server.wait_for_output(&request, None) || server.attachment(&request) {
                     // SH7: answered once output arrives or its wait ends.
                 } else {
                     let response = Response::new(request.id.clone(), server.handle(&request));

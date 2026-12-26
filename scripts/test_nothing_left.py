@@ -8,6 +8,7 @@ from contextlib import closing
 import json, os, shutil, signal, sqlite3, subprocess, threading, time, unittest, uuid
 from pathlib import Path
 import leftover_audit
+import test_attachments as attached
 import test_auto_free as free
 import test_finished_tasks as finished
 import test_runtime as runtime
@@ -220,6 +221,25 @@ class NothingLeftTests(unittest.TestCase):
                 if any(t['id'] == identity for t in self.client.call('snapshot')['sessions']):
                     self.s = self.state(identity); self.asked(lambda: self.delete(self.s))
                 self.nothing()
+
+    def attached_then_killed(self, die):
+        """AT1: with its workspace go its temporary folder and the files the user attached."""
+        at = attached.AttachmentTests; fake = self.root / 'claude'; fake.write_text(attached.options.FAKE_CLAUDE); fake.chmod(0o700)
+        a = at.attachment(self, 1, 'a file.txt', b'text'); identity = str(uuid.uuid4())
+        self.assertTrue(at.put(self, identity, a, b'text', 0)['done'])
+        self.client.call('session.start', dict(id=identity, project_id=self.project, title='x', provider='Claude Code', program=str(fake),
+                                               args=[], integration='claude_hooks', attachments=[a]))
+        self.wait_state(identity, {'running'}); self.s = self.state(identity); folder = self.directory / 'task-temp' / identity
+        self.assertEqual((folder / 'attachments' / a['file']).read_bytes(), b'text')
+        self.client.call('session.stop', {'id': identity}); self.wait_state(identity, {'stopped', 'exited'})
+        self.restart(ATLAS_TEST_DISCARD_DIE=die); self.asked(lambda: self.delete(self.s))
+        self.client.process.wait(timeout=40); self.restart()
+        until = time.monotonic() + 40
+        while any(t['id'] == identity for t in self.client.call('snapshot')['sessions']): self.assertLess(time.monotonic(), until); time.sleep(.2)
+        self.assertFalse(folder.exists()); self.nothing()
+    def test_attachments_killed_at_task_temp_aside(self): self.attached_then_killed('task_temp_aside')
+    def test_attachments_killed_at_database(self): self.attached_then_killed('database')
+    def test_attachments_killed_at_files(self): self.attached_then_killed('files')
 
     def test_a_project_folder_that_was_away(self):
         self.s = self.task(); self.git('merge', '-q', '--no-edit', self.s['branch']); away = self.repo.with_name('away'); self.repo.rename(away)

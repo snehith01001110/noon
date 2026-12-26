@@ -36,6 +36,8 @@ python3 scripts/test_task_copies.py
 python3 scripts/test_task_setup.py
 # PL5: the agent's model, mode and other options.
 python3 scripts/test_agent_options.py
+# AT1: the files a user attaches to a new task (`attachment.put`).
+shards=3 alone=test_typing_stays_responsive_during_an_upload | python3 scripts/test_attachments.py
 python3 scripts/test_operation_lock.py
 python3 scripts/test_workspace_ownership.py
 python3 scripts/test_workspace_inspection.py

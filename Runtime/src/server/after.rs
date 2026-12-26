@@ -42,7 +42,8 @@ impl Server {
                 if start["title"].as_str().is_none_or(|t| t.trim().is_empty()) {
                     bail!("A task needs an instruction");
                 }
-                serde_json::from_value::<super::start::Start>(start.clone())?.check()?;
+                let wanted: super::start::Start = serde_json::from_value(start.clone())?;
+                wanted.check()?;
                 let after = params["after"].as_str().context("after is required")?;
                 let awaited = self
                     .db
@@ -51,14 +52,10 @@ impl Server {
                 if awaited.project_id != project {
                     bail!("A task can wait only for a task of its own project");
                 }
-                let exists: bool = self.db.0.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1)",
-                    [&id],
-                    |r| r.get(0),
-                )?;
-                if exists {
+                if self.db.has_session(&id)? {
                     bail!("session id already belongs to a task");
                 }
+                self.attachments_arrived(&id, &wanted.attachments)?;
                 // PA5 review: only a merge after this one counts (a task merged
                 // once and still working isn't "merged" for a new waiter); an
                 // awaited task already ended and merged lets it start at once.
@@ -90,10 +87,13 @@ impl Server {
                 self.start_or_keep(id, record)
             }
             "session.after.cancel" => {
-                let id = params["id"].as_str().context("id is required")?;
+                let id =
+                    crate::ids::Uuid::parse_str(params["id"].as_str().context("id is required")?)?
+                        .to_string();
                 self.db
                     .0
                     .execute("DELETE FROM metadata WHERE key=?1", [format!("{KEY}{id}")])?;
+                self.forget_attachments(&id)?;
                 Ok(json!({"cancelled": id}))
             }
             other => bail!("unknown method {other}"),

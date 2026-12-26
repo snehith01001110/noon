@@ -317,6 +317,28 @@ the record holds no text. What the agent's own screen shows of a message is term
 output, which Noon keeps like all of it. That tag is the one thing Noon looks for in a
 prompt.
 
+**A task's attachments (AT2, `attachments/given.rs`).** The files a user
+attaches to a new task (PROTOCOL.md, "A task's attachments") are named to its
+agent by path, the one way both agents document and the only one that takes any
+kind of file. At a start with attachments the supervisor adds one block after
+the instructions and the scope and systems blocks: a line saying what they are,
+then for each file still on disk its path, kind (a file's size) and the name the
+user knows, quoted. The paths are the agent's own `TMPDIR`'s, so the block isn't
+stored on the record. Nothing is added on Resume.
+- **Claude Code** reads each file with its Read tool. `--allowedTools` carries
+  `Read(//<folder>/**)` for the attachments folder as `TMPDIR` names it and
+  again for where that link leads (a rule is matched against both: probed on
+  2.1.358), beside `mcp__noon__*` in the one option, on a start and on Resume,
+  which doesn't restore it. A folder whose path holds a character that means
+  something in a rule, or one the agent replaced by a link, gets none: Claude
+  Code asks. Never `--add-dir` (the folder
+  would be writable by the mode) or `@path` (not with a space, not documented
+  for the first prompt).
+- **Codex** gets each image as `--image=<path>` before `--`, which attaches it to
+  the first message (0.160.0 to 0.180.0); never `-i <path>`, which takes the
+  prompt too. Resume passes none: Codex keeps the images in its session. Other
+  files are read with its tools; both sandbox modes Noon offers can.
+
 **What Noon tells agents, and when (AC2, the agents' coordination sprint).**
 Through the hooks it already has (no definition changed, so no new trust
 prompt), Noon's hook command prints one line of

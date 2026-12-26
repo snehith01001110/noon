@@ -72,7 +72,11 @@ npm, nvm, Volta and bun folders.
    Claude Code or Codex in the agent menu; Noon remembers your choice. You
    can also pick systems from the map as context for the agent. Instructions
    can be up to 32 KB, enough for a pasted brief or error log; the task is
-   named by their first line.
+   named by their first line. To give the agent images or files, paste them
+   (⌘V), drop them on the box or click the paperclip: up to 10 files, 20 MB
+   each and 50 MB together. They are copied to the task's computer when you
+   press Return, a host's included, never into the project, and go when the
+   task's workspace does. Claude Code and Codex are told where they are.
 3. **Work with the agent:** answer its questions and approvals in its
    terminal.
 

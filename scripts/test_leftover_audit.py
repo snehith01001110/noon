@@ -125,6 +125,17 @@ class LeftoverAuditTests(unittest.TestCase):
         (self.data / 'conversations').mkdir(); (self.data / 'conversations' / f'.{i}.tmp').touch()
         self.assertEqual(self.kinds(), ['stored setting'] * 4 + ['task file'])
 
+    def test_files_sent_for_a_task(self):
+        waiting, fresh, old = (str(uuid.uuid4()) for _ in range(3)); started = self.task()
+        self.db([('INSERT INTO metadata VALUES(?,?)', (f'start_after:{waiting}', '{}'))])
+        for i in (waiting, fresh, old, started):
+            folder = self.data / 'attachment-uploads' / i; folder.mkdir(parents=True); (folder / '1-a').touch()
+        for i in (waiting, old):
+            folder = self.data / 'attachment-uploads' / i
+            for path in (folder / '1-a', folder): os.utime(path, (time.time() - 90000,) * 2)
+        found = {Path(e['where']).name: e['kind'] for e in self.look() if 'attachments' in e['kind']}
+        self.assertEqual(found, {old: 'unused attachments', started: 'unmoved attachments'})
+
     def test_a_missing_folder_and_a_missing_project(self):
         i = self.task(); subprocess.run(['/bin/rm', '-rf', str(self.data / 'workspaces' / i)], check=True)
         self.assertEqual([(e['kind'], e['why']) for e in self.look()], [('worktree record', 'its folder is gone')])

@@ -464,12 +464,14 @@ impl Server {
                     }
                     let left = workspace_discard::discard(&targets, &data)?;
                     for id in &ids {
-                        crate::task_temp::remove(&data, id).map_err(|error| {
-                            workspace_discard::Failure {
+                        // AT1: also what a start that failed left unmoved.
+                        let files = crate::attachments::remove_uploads(&data, id);
+                        files
+                            .and_then(|()| crate::task_temp::remove(&data, id))
+                            .map_err(|error| workspace_discard::Failure {
                                 error: error.context("Removing the task's temporary files"),
                                 begun: true,
-                            }
-                        })?;
+                            })?;
                     }
                     let kept_history = crate::agent_history::remove(&histories)
                         .map_err(|error| workspace_discard::Failure { error, begun: true })?;

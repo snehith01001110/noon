@@ -119,4 +119,6 @@ pub const ALL: &[&str] = &[
     crate::codegraph::find::CAPABILITY,
     // PV2: `files.bytes` (a file in pieces, for a PDF or a large picture).
     crate::file_bytes::CAPABILITY,
+    // AT1: `attachment.put`, and `session.start` with `attachments`.
+    crate::attachments::CAPABILITY,
 ];

@@ -169,6 +169,19 @@ schema fails closed and is never replaced with an empty store.
   again in its workspace with the provider's own resume
   (`claude --resume <id>`, `codex resume --last`), after proving the
   workspace identity again.
+- **A task's temporary folder**, `task-temp/<uuid>` (0700, on the
+  workspace's computer), is its agent's `TMPDIR`, through a short
+  `/tmp/noon-tmp-<uid>/<uuid>` link. It stays across Stop and Resume and goes
+  with the workspace or the task.
+- **Attachments** (AT1, `attachments.rs`): the files a user attaches to a new
+  task are in `attachments/` of that folder, never in the workspace (Changes,
+  a commit, a cleanup would see them), the database or the prompt. They
+  arrive before the task exists, in `attachment-uploads/<uuid>/`: a file
+  is there under its own name only once its size and digest were right.
+  `session.start` saves the task, which lists them, then moves the folder
+  with one rename; a runtime stopped in between does it at its next start. A
+  task waiting for a merge keeps its uploads until it starts; removing it, or
+  a day without a task, removes them.
 - **Agent identities** (the slot that picks a color; never shown as a
   number) are app-side, in `agent-identities-v1.json`. A task and its agent
   go by one name, the task's (`SessionRecord.headline`: the user's

@@ -50,6 +50,8 @@ struct AtlasApp: App {
                 Button("New Task…") { store.beginTask() }
                     .keyboardShortcut(.newTask)
                     .disabled(!store.runtimeReady || store.projects.allSatisfy(\.isDemo))
+                Button("Attach Files…") { store.chooseAttachments() }
+                    .disabled(!store.runtimeReady || store.projects.allSatisfy(\.isDemo))
             }
             CommandGroup(after: .newItem) {
                 Button("Workspace Cleanup…") { store.showWorkspaceCleanup = true }
@@ -247,6 +249,7 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
     private var keyMonitor: Any?
     func applicationDidFinishLaunching(_ notification: Notification) {
         PerformanceRecording.shared.start()
+        AttachmentFiles.clearLeftovers()
         // Every key press passes the router first (KB0, KeyRouter.swift): the shortcuts no
         // menu item can hold (a file's own, sequences, a command's second key).
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
@@ -310,7 +313,7 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "Stop Tasks and Quit")
             if alert.runModal() == .alertFirstButtonReturn { sender.hide(nil); return .terminateCancel } // modal: in AppKit's quit callback (re-entered from a callout after Save All)
         }
-        Task { await store.shutdown(); sender.reply(toApplicationShouldTerminate: true) }
+        Task { await store.shutdown(); AttachmentFiles.clearOwn(); sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
     }
 

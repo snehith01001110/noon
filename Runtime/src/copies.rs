@@ -89,6 +89,7 @@ pub fn record(task: &Session, also: &Also, data: &std::path::Path) -> Session {
         agent_tools: None,
         copy_of: Some(task.id.clone()),
         agent_options: Vec::new(),
+        attachments: Vec::new(),
         agent_title: None,
         agent_title_source: None,
         agent_model: None,

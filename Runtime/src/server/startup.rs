@@ -209,6 +209,8 @@ impl Server {
                 let _ = tx.send(Message::Merged);
             });
         }
+        // AT1: files sent for tasks, before a waiting one starts with its own.
+        self.sweep_attachments()?;
         // PA5: waiting tasks a stop left (a merge completed, a start begun).
         self.start_waiting_at_startup();
         Ok(())

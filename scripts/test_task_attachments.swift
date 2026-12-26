@@ -1,0 +1,344 @@
+import AppKit
+import AtlasCore
+import CryptoKit
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+import UserNotifications
+@testable import Atlas
+
+// AT3: the New Task box's files in the app's own store, against a private runtime behind
+// scripts/test_task_attachments_runtime.py. Run by scripts/test_task_attachments.sh.
+
+struct Failure: Error, CustomStringConvertible { let description: String }
+func check(_ value: @autoclosure () throws -> Bool, _ message: @autoclosure () -> String) throws {
+    if try !value() { throw Failure(description: message()) }
+}
+@MainActor private final class NoNotifications: AgentNotificationDelivering {
+    func authorization() async -> UNAuthorizationStatus { .denied }
+    func requestAuthorization() async throws -> Bool { false }
+    func add(_ request: UNNotificationRequest) async throws {}
+    func remove(_ identifiers: [String]) {}
+}
+
+@MainActor private struct Fixture {
+    let root: URL, scripts: URL
+    var data: URL { root.appendingPathComponent("data") }
+    var control: URL { root.appendingPathComponent("control.json") }
+    var log: URL { root.appendingPathComponent("requests.jsonl") }
+    var files: URL { root.appendingPathComponent("files") }
+
+    func wait(_ what: String, seconds: Double = 20, _ condition: () -> Bool) async throws {
+        let end = Date().addingTimeInterval(seconds)
+        while !condition() {
+            guard Date() < end else { throw Failure(description: "timed out: \(what)") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+    func set(_ options: String) throws { try Data(options.utf8).write(to: control) }
+    /// The requests of a method since the log was last cleared.
+    func requests(_ method: String) throws -> [JSONValue] {
+        guard let text = try? String(contentsOf: log, encoding: .utf8) else { return [] }
+        return try text.split(separator: "\n").map { try JSONDecoder().decode(JSONValue.self, from: Data($0.utf8)) }.filter { $0["method"].string == method }
+    }
+    func clearLog() throws { try Data().write(to: log) }
+    func write(_ name: String, _ data: Data) throws -> URL {
+        let url = files.appendingPathComponent(name)
+        try data.write(to: url)
+        return url
+    }
+    func connect(_ store: AtlasStore) async throws {
+        let relay = scripts.appendingPathComponent("scripts/test_task_attachments_runtime.py").path
+        let runtime = scripts.appendingPathComponent("Runtime/target/debug/atlas-runtime").path
+        let client = try RuntimeClient(transport: .process(executable: URL(fileURLWithPath: "/usr/bin/python3"),
+            arguments: [relay, runtime, data.path, control.path, log.path, root.appendingPathComponent("claude-code").path],
+            environment: [:], dataDirectory: data, logName: "runtime.log"))
+        store.local.start(client: client)
+        try await wait("the runtime") { store.local.ready }
+        try await store.local.loadTools()
+    }
+}
+
+private func image(_ type: UTType, side: Int = 40) throws -> Data {
+    let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.setFillColor(CGColor(red: 1, green: 0.5, blue: 0, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: side, height: side / 2))
+    let data = NSMutableData()
+    let destination = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+    guard CGImageDestinationFinalize(destination) else { throw Failure(description: "no \(type.identifier)") }
+    return data as Data
+}
+
+@MainActor private func attaching(_ fixture: Fixture) async throws {
+    let chips = ComposerAttachments()
+    func settle() async throws { try await fixture.wait("the chips") { chips.preparing == 0 } }
+    let png = try image(.png), tiff = try image(.tiff)
+    let owned = { (try? FileManager.default.contentsOfDirectory(atPath: AttachmentFiles.folder.path)) ?? [] }
+
+    // In order, by content; a TIFF and a HEIC-like picture become PNGs; text named .png is a file.
+    chips.attach(files: [try fixture.write("notes, v2.txt", Data("hello".utf8)), try fixture.write("shot.png", png),
+                         try fixture.write("scan.tiff", tiff), try fixture.write("fake.png", Data("no picture".utf8))])
+    try await settle()
+    try check(chips.items.map(\.name) == ["notes, v2.txt", "shot.png", "scan.png", "fake.png"], "the chips: \(chips.items.map(\.name))")
+    try check(chips.items.map(\.file.kind) == [.file, .image, .image, .file], "the kinds: \(chips.items.map(\.file.kind))")
+    try check(chips.items.map { $0.thumbnail != nil } == [false, true, true, false], "the thumbnails")
+    try check(owned().count == 1 && chips.problem == nil, "one picture was converted: \(owned())")
+    chips.remove(chips.items[2].id)
+    try check(owned().isEmpty, "a converted picture outlived its chip")
+
+    // Pasteboards: files, text, a spreadsheet's cell, a web picture, a screenshot.
+    let board = NSPasteboard(name: .init("noon-test-\(UUID().uuidString)"))
+    defer { board.releaseGlobally() }
+    func put(_ fill: () -> Void) { board.clearContents(); fill() }
+    put { board.setString("just text", forType: .string) }
+    try check(!AttachmentPasteboard.accepts(board) && !AttachmentPasteboard.take(board, into: chips), "text was taken for a file")
+    put { board.setString("42\t17", forType: .string); board.setData(tiff, forType: .tiff) }
+    try check(!AttachmentPasteboard.accepts(board), "a cell's picture won over its text")
+    put { board.setString("https://example.com/a.png", forType: .string); board.setData(tiff, forType: .tiff) }
+    try check(AttachmentPasteboard.accepts(board) && AttachmentPasteboard.take(board, into: chips), "a web picture wasn't taken")
+    put { board.setData(png, forType: .png); board.setData(tiff, forType: .tiff) }
+    try check(AttachmentPasteboard.take(board, into: chips), "a screenshot wasn't taken")
+    put { board.writeObjects([fixture.files.appendingPathComponent("shot.png") as NSURL]) }
+    try check(AttachmentPasteboard.take(board, into: chips), "a copied file wasn't taken")
+    try await settle()
+    try check(chips.items.map(\.name).suffix(3) == ["Pasted image.png", "Pasted image 2.png", "shot.png"], "pasted: \(chips.items.map(\.name))")
+    try check(try Data(contentsOf: chips.items[4].file.url) == png, "a pasted PNG was changed")
+
+    // The editor itself: a picture pastes as a chip, text as text, and neither while sending.
+    let editor = PromptTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 40))
+    editor.isRichText = false
+    editor.attaching = AttachmentPasteboard.hooks(chips) { _ in }
+    // Never ordered in: drags are registered only in a window.
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.titled], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = editor
+    try check(editor.registeredDraggedTypes.contains(.fileURL), "the editor doesn't take files")
+    editor.isEditable = false; editor.updateDragTypeRegistration()
+    try check(!editor.registeredDraggedTypes.contains(.fileURL), "a read-only editor takes files")
+
+    // Dropped beside the editor. A slow app's picture counts from the drop on, so no task
+    // starts without it; the order is the drop's, and one that gives nothing is said.
+    let attached = chips.items.count
+    let slow = NSItemProvider()
+    slow.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { done in
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { done(png, nil) }
+        return nil
+    }
+    let quick = NSItemProvider(object: fixture.files.appendingPathComponent("notes, v2.txt") as NSURL)
+    chips.attach(dropped: [slow, quick])
+    try check(chips.preparing == 2 && !chips.settled, "a drop under way doesn't hold Send")
+    try await settle()
+    try check(chips.items.dropFirst(attached).map(\.file.kind) == [.image, .file] && chips.problem == nil, "dropped: \(chips.items.map(\.name))")
+    let failing = NSItemProvider()
+    failing.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { done in
+        done(nil, CocoaError(.fileReadUnknown)); return nil
+    }
+    chips.attach(dropped: [failing]); try await settle()
+    try check(chips.problem == TaskAttachments.unreadable("Dropped file"), "a drop without data: \(chips.problem ?? "none")")
+    // An app that never answers is given up, and an answer after that isn't attached.
+    let never = NSItemProvider()
+    never.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { done in
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.6) { done(png, nil) }
+        return nil
+    }
+    chips.patience = .milliseconds(200)
+    chips.attach(dropped: [never]); try await settle()
+    try check(chips.problem == TaskAttachments.unreadable("Dropped file"), "a silent app: \(chips.problem ?? "none")")
+    try await Task.sleep(for: .milliseconds(700))
+    try check(chips.items.count == attached + 2, "a picture given up was attached")
+    chips.patience = .seconds(60)
+    chips.dismissProblem()
+    chips.remove(Set(chips.items.dropFirst(attached).map(\.id)))
+    // A promised file's own folder goes with it.
+    let promised = try AttachmentFiles.makeDropFolder().appendingPathComponent("web.png")
+    try png.write(to: promised)
+    chips.attach([.promised(promised)]); try await settle()
+    try check(chips.items.last?.name == "web.png", "a promised file")
+    chips.remove(chips.items.last!.id)
+    try check(!FileManager.default.fileExists(atPath: promised.deletingLastPathComponent().path), "a promised file's folder stayed")
+
+    // Refusals, each with its reason, and nothing attached by them.
+    let before = chips.items.count
+    chips.attach(files: [fixture.files]); try await settle()
+    try check(chips.problem == TaskAttachments.folders && chips.items.count == before && !chips.settled, "a folder: \(chips.problem ?? "none")")
+    chips.dismissProblem()
+    try check(chips.settled, "a dismissed problem still stands")
+    chips.attach(files: [fixture.files.appendingPathComponent("gone.txt")]); try await settle()
+    try check(chips.problem == TaskAttachments.unreadable("gone.txt"), "a missing file: \(chips.problem ?? "none")")
+    let big = try fixture.write("big.bin", Data())
+    try FileHandle(forWritingTo: big).truncate(atOffset: UInt64(TaskAttachments.fileLimit) + 1)
+    chips.attach(files: [big]); try await settle()
+    try check(chips.problem?.contains("“big.bin” is larger than 20 MB") == true && chips.items.count == before, "a large file: \(chips.problem ?? "none")")
+    let many = try (0..<40).map { try fixture.write("many\($0)", Data([UInt8($0)])) }
+    chips.attach(files: many); try await settle()
+    try check(chips.items.count == 10 && chips.problem?.hasPrefix("A task can have up to 10 attachments.") == true, "forty files: \(chips.items.count)")
+    chips.remove(Set(chips.items.map(\.id)))
+    try check(chips.isEmpty && owned().isEmpty, "removing left \(owned())")
+
+    // A crashed Noon's folder goes; a running one's (this process's parent) stays.
+    let shelf = fixture.root.appendingPathComponent("shelf")
+    for name in ["99999999", "\(getppid())", "keep"] {
+        try FileManager.default.createDirectory(at: shelf.appendingPathComponent(name), withIntermediateDirectories: true)
+    }
+    AttachmentFiles.clearLeftovers(in: shelf)
+    try check(Set(try FileManager.default.contentsOfDirectory(atPath: shelf.path)) == ["\(getppid())", "keep"], "the leftovers' sweep")
+    print("PASS attaching: files, pictures, pasteboards, refusals and Noon's own folder")
+}
+
+@MainActor private func sending(_ fixture: Fixture, _ store: AtlasStore) async throws {
+    let repository = fixture.root.appendingPathComponent("repository")
+    let added = try await store.local.client!.request("project.add", params: .object(["path": .string(repository.path)]), timeout: 60)
+    let project = UUID(uuidString: added["id"].string ?? "")!
+    try await store.local.refresh()
+    try await fixture.wait("the project") { store.projects.contains { $0.id == project } }
+    let chips = store.attachments
+    let agent = store.taskAgent(projectID: project.uuidString.lowercased())
+    try check(agent.available && agent.program == fixture.root.appendingPathComponent("claude-code").path, "the stand-in agent: \(agent)")
+    func attach(_ urls: [URL]) async throws {
+        chips.attach(files: urls)
+        try await fixture.wait("the chips") { chips.preparing == 0 }
+        try check(chips.problem == nil, "attaching: \(chips.problem ?? "")")
+    }
+    func send(_ title: String, from sender: ComposerAttachments.Sender = .box) {
+        store.composerText.text = title
+        store.sendTask(from: sender, agent: agent, title: title, projectID: project) { store.composerText.text = "" }
+    }
+    let png = try image(.png)
+    let log = Data((0..<(TaskAttachments.pieceBytes * 4 + 9)).map { UInt8(truncatingIfNeeded: $0 &* 7) })
+    let files = [try fixture.write("shot 1.png", png), try fixture.write("érror.log", log)]
+    let contents = ["1-shot_1.png": png, "2-error.log": log]
+    func delivered(_ task: String) throws {
+        let folder = fixture.data.appendingPathComponent("task-temp/\(task)/attachments")
+        for (name, data) in contents { try check(try Data(contentsOf: folder.appendingPathComponent(name)) == data, "\(name) differs") }
+    }
+
+    // A lost upload keeps the text and the chips; sent again, it goes on under the same ids.
+    try await attach(files)
+    try fixture.clearLog(); try fixture.set(#"{"refuse": 4}"#)
+    send("look at these")
+    try check(chips.isSending && !store.busy, "the upload holds the window")
+    // Something already on its way when Return was pressed is refused aloud.
+    let late = try AttachmentFiles.makeDropFolder().appendingPathComponent("late.png")
+    try png.write(to: late)
+    chips.attach([.promised(late)])
+    try check(chips.problem == TaskAttachments.tooLate("late.png") && !FileManager.default.fileExists(atPath: late.path), "a late file: \(chips.problem ?? "none")")
+    chips.dismissProblem()
+    chips.attach(picture: png)
+    try check(chips.problem == TaskAttachments.tooLate("Pasted image"), "a picture pasted meanwhile: \(chips.problem ?? "none")")
+    chips.dismissProblem()
+    try await fixture.wait("the lost upload") { !chips.isSending }
+    try check(store.runtimeError == "The connection was lost", "its reason: \(store.runtimeError ?? "none")")
+    try check(chips.items.count == 2 && store.composerText.text == "look at these" && store.liveSessions.isEmpty, "the box wasn't kept")
+    let first = try fixture.requests("attachment.put")
+    try fixture.clearLog(); try fixture.set("{}")
+    send("look at these")
+    // The sheet, opened while the box's files are copied, stays open with its own text.
+    store.showNewTask = true
+    try check(chips.sender == .box, "the box's send belongs to \(String(describing: chips.sender))")
+    try await fixture.wait("the task") { !store.liveSessions.isEmpty && !store.busy }
+    let again = try fixture.requests("attachment.put")
+    try check(Set((first + again).compactMap { $0["task"].string }).count == 1, "the second upload has another task's id")
+    // PNG again (it is there), then the log from its first piece's reply on.
+    let offsets = again.filter { $0["file"].string == "2-error.log" }.compactMap { value -> Int? in
+        if case .number(let offset) = value["offset"] { Int(offset) } else { nil }
+    }
+    try check(offsets == [0, TaskAttachments.pieceBytes * 2, TaskAttachments.pieceBytes * 3, TaskAttachments.pieceBytes * 4], "it went on at \(offsets)")
+    let session = store.liveSessions[0]
+    try check(session.attachments?.map(\.name) == ["shot 1.png", "érror.log"] && session.attachments?.map(\.kind) == [.image, .file], "its record: \(session.attachments ?? [])")
+    try check(session.id == again[0]["task"].string, "the task has another id")
+    try delivered(session.id)
+    try check(store.showNewTask && chips.sender == nil, "the box's task closed the sheet")
+    store.showNewTask = false
+    try check(chips.isEmpty && !chips.isSending && store.composerText.text.isEmpty && store.runtimeError == nil, "the box wasn't cleared")
+
+    // Stopped by a click: nothing is said, everything stays.
+    try await attach(files)
+    send("stop this one")
+    chips.stopSending()
+    try await fixture.wait("the stop") { !chips.isSending }
+    try check(store.runtimeError == nil && chips.problem == nil && chips.items.count == 2 && store.liveSessions.count == 1, "a stopped upload")
+
+    // Deleted between attaching and sending: said by name, nothing starts, the box stays.
+    try FileManager.default.removeItem(at: files[1])
+    try fixture.clearLog()
+    send("one is gone")
+    try await fixture.wait("the refusal") { !chips.isSending }
+    try check(chips.problem == TaskAttachments.changed("érror.log") && chips.items.count == 2, "a deleted file: \(chips.problem ?? "none")")
+    try check(store.composerText.text == "one is gone" && store.liveSessions.count == 1, "the box wasn't kept")
+    try check(try fixture.requests("attachment.put").isEmpty && fixture.requests("session.start").isEmpty, "something was sent")
+    try check(!store.attachmentsAllowStart(projectID: project), "Send is on beside a problem")
+    // Changed since: the same.
+    chips.remove(chips.items[1].id)
+    try check(store.attachmentsAllowStart(projectID: project), "removing the file didn't clear its problem")
+    try Data("other bytes".utf8).write(to: files[0])
+    send("one changed")
+    try await fixture.wait("the refusal") { !chips.isSending }
+    try check(chips.problem == TaskAttachments.changed("shot 1.png"), "a changed file: \(chips.problem ?? "none")")
+    chips.remove(chips.items[0].id)
+
+    // Without files a task starts as before, with none on its record.
+    send("no files")
+    try await fixture.wait("the plain task") { store.liveSessions.count == 2 && !store.busy }
+    try check(store.liveSessions.allSatisfy { ($0.attachments == nil) == ($0.title == "no files") }, "a plain task has attachments")
+    print("PASS sending: interrupted and continued, stopped, a file gone or changed, and none")
+
+    // A computer whose Noon can't take them: said before any request.
+    try await attach([try fixture.write("late.txt", Data("late".utf8))])
+    for session in store.liveSessions { _ = try? await store.local.client!.request("session.stop", params: .object(["id": .string(session.id)])) }
+    await store.local.close()
+    try fixture.set(#"{"old": true}"#)
+    try await fixture.connect(store)
+    try fixture.clearLog()
+    try check(store.attachmentProblem(projectID: project) == TaskAttachments.unavailable(host: nil), "an old one: \(store.attachmentProblem(projectID: project) ?? "none")")
+    send("too old")
+    try await Task.sleep(for: .milliseconds(300))
+    try check(!chips.isSending && chips.items.count == 1 && store.composerText.text == "too old", "it was sent")
+    try check(try fixture.requests("attachment.put").isEmpty && fixture.requests("draft.save").isEmpty && fixture.requests("session.start").isEmpty, "it was asked")
+    print("PASS a computer that can't take attachments is told apart before anything is sent")
+}
+
+@main private struct TaskAttachmentsTest {
+    @MainActor static func main() async {
+        let root = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath()
+        let fixture = Fixture(root: root, scripts: URL(fileURLWithPath: CommandLine.arguments[2]))
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let suite = "noon-task-attachments-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.register(defaults: [AgentNotificationService.enabledKey: false])
+        let store = AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: NoNotifications(), defaults: defaults))
+        var failed = false
+        do {
+            for folder in [fixture.data, fixture.files] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+            try fixture.set("{}")
+            try prepare(root)
+            try await attaching(fixture)
+            store.agentStorage = AgentIdentityStorage(dataDirectory: fixture.data)
+            store.hostsLoaded = true
+            store.preferredAgent = "Claude Code"
+            try await fixture.connect(store)
+            try await sending(fixture, store)
+        } catch { print("FAIL \(error)"); failed = true }
+        await store.local.close()
+        AttachmentFiles.clearOwn()
+        for name in [suite, ProcessInfo.processInfo.processName] { UserDefaults.standard.removePersistentDomain(forName: name) }
+        UserDefaults.standard.synchronize()
+        exit(failed ? 1 : 0)
+    }
+    /// A repository with one commit, and an agent that only waits.
+    static func prepare(_ root: URL) throws {
+        let agent = root.appendingPathComponent("claude-code")
+        try Data("#!/bin/sh\nexec cat\n".utf8).write(to: agent)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: agent.path)
+        let repository = root.appendingPathComponent("repository")
+        try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
+        try Data("one\n".utf8).write(to: repository.appendingPathComponent("a.txt"))
+        for arguments in [["init", "-q", "-b", "main"], ["add", "a.txt"],
+                          ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "one"]] {
+            let git = Process()
+            git.executableURL = URL(fileURLWithPath: "/usr/bin/git"); git.arguments = ["-C", repository.path] + arguments
+            try git.run(); git.waitUntilExit()
+            try check(git.terminationStatus == 0, "git \(arguments)")
+        }
+    }
+}

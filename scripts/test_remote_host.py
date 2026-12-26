@@ -230,7 +230,26 @@ class RemoteHostTests(unittest.TestCase):
             text = b''.join(base64.b64decode(c['data']) for c in page['chunks'])
             time.sleep(.3)
         self.assertIn(b'tick-4', text)
+        self.attached_task(again, project)
         self.assertTrue(again.call('shutdown')['stopped'])
+
+    def attached_task(self, client, project):
+        """AT1: files sent over the connection are in the task's folder on the host."""
+        self.assertIn('task_attachments_v1', client.call('hello')['capabilities'])
+        made = self.host.run('cat > claude && chmod 700 claude && pwd', input=b'#!/bin/sh\nsleep 600\n')
+        identity, content = str(uuid.uuid4()), os.urandom(3 * 256 * 1024 + 5)
+        listed = dict(file='1-log.txt', name='a log.txt', kind='file', size=len(content),
+                      sha256=hashlib.sha256(content).hexdigest())
+        received = 0
+        while received < len(content):
+            piece = base64.b64encode(content[received:received + 256 * 1024]).decode()
+            received = client.call('attachment.put', dict(listed, task=identity, offset=received, data=piece))['received']
+        client.call('session.start', dict(id=identity, project_id=project, title='Read it', provider='Claude Code',
+                                          program=made.stdout.decode().strip() + '/claude', args=[],
+                                          integration='claude_hooks', attachments=[listed]))
+        self.wait(client, identity, 'running')
+        kept = self.host.run(f'cat .noon/data/task-temp/{identity}/attachments/1-log.txt')
+        self.assertEqual(kept.stdout, content)
 
     def wait(self, client, identity, state, timeout=20):
         deadline = time.monotonic() + timeout

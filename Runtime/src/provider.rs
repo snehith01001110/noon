@@ -148,6 +148,8 @@ pub struct ClaudeObserver {
     directory: crate::private_tmp::Folder,
     /// AC4: Noon's MCP server, declared to Claude Code (`--mcp-config`).
     mcp_config: Option<std::path::PathBuf>,
+    /// AT2: Read rules for the task's attachments.
+    allowed: Vec<String>,
     socket: UnixDatagram,
     id: String,
     state: String,
@@ -234,6 +236,7 @@ impl ClaudeObserver {
             add_dirs: Vec::new(),
             directory,
             mcp_config: None,
+            allowed: Vec::new(),
             socket,
             id: id.into(),
             state: "connecting".into(),
@@ -280,17 +283,25 @@ impl ClaudeObserver {
         self.mcp_config = Some(path);
         Ok(())
     }
-    /// `--mcp-config <file> --allowedTools mcp__noon__*` once declared.
+    /// AT2: what the task may do without asking beside Noon's tools: read its
+    /// attachments. Claude Code doesn't restore it, so a resume passes it again.
+    pub fn allow(&mut self, rules: Vec<String>) {
+        self.allowed = rules;
+    }
+    /// `--mcp-config <file>` once declared, and one `--allowedTools` for Noon's
+    /// tools and `allowed`: it takes several values, so another option follows it.
     fn declared(&self) -> Vec<String> {
-        match &self.mcp_config {
-            Some(path) => vec![
-                "--mcp-config".into(),
-                path.to_string_lossy().into_owned(),
-                "--allowedTools".into(),
-                crate::agents::mcp::ALLOWED.into(),
-            ],
-            None => Vec::new(),
+        let mut args = Vec::new();
+        let mut allowed = self.allowed.clone();
+        if let Some(path) = &self.mcp_config {
+            args.extend(["--mcp-config".into(), path.to_string_lossy().into_owned()]);
+            allowed.insert(0, crate::agents::mcp::ALLOWED.into());
         }
+        if !allowed.is_empty() {
+            args.push("--allowedTools".into());
+            args.extend(allowed);
+        }
+        args
     }
     /// XP8: the task's copies as working folders.
     pub fn add_dirs(&mut self, folders: Vec<std::path::PathBuf>) {
