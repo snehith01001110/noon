@@ -359,11 +359,13 @@ impl Indexer {
                 }
                 if self.in_flight.remove(session).is_some() {
                     // SK2a review: a listing that failed is tried again, as is one whose new
-                    // files Git couldn't check; and, once, what an earlier runtime left
+                    // files Git couldn't check or that has unread paths (MP4 review: the task
+                    // is told as incomplete until one works); and, once, what an earlier runtime left
                     // incomplete (a delta that only tells whether the task runs).
                     let told = line["relist"] == false && line["paths"] == 0;
                     let finished = if line["listing_failed"].is_string()
                         || line["unchecked"] == true
+                        || line["unread"].as_u64().unwrap_or(0) > 0
                         || (told && line["tracking_limited"] == true)
                     {
                         Finished::Unlisted

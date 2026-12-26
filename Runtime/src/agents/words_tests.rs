@@ -200,7 +200,7 @@ fn a_file_isnt_near_itself_and_cut_lists_say_so() {
         record.state = "running".into();
         db.save_session(&record).unwrap();
     }
-    let clear = text::file(&open().file("src/zz.ts").unwrap(), NOW);
+    let clear = text::file(&open().file("src/zz.ts").unwrap(), NOW, text::FILE_REPLY);
     assert!(
         clear.contains("4 other tasks are still running: ")
             && clear.contains(" and 1 more; this can"),

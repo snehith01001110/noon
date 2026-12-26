@@ -1318,7 +1318,7 @@ fn a_journal_edit_the_change_list_lacks_gets_a_note() {
     let facts = crate::agents::facts::Facts::open(dir.path(), "p", "me").unwrap();
     let file = facts.file("src/b.ts").unwrap();
     assert_eq!(file.edited_by.len(), 1, "{:?}", file.edited_by);
-    let said = text::file(&file, now);
+    let said = text::file(&file, now, text::FILE_REPLY);
     assert!(
         said.starts_with("“Task b” (Codex) edited src/b.ts ")
             && said.contains("its change list hasn't caught up yet"),

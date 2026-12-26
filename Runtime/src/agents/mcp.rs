@@ -431,9 +431,15 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
                 };
                 let live = others.tasks.iter().filter(|t| t.live).count();
                 let line = if live > 0 && named + live.min(text::BRIEF_TASKS) > NAMED {
+                    let missing = !shared.gaps.others.is_empty();
                     format!(
-                        "{live} other {} there.",
-                        if live == 1 { "task runs" } else { "tasks run" }
+                        "{live} other {} there.{}",
+                        if live == 1 { "task runs" } else { "tasks run" },
+                        if missing {
+                            " Noon doesn't have all of their changes yet."
+                        } else {
+                            ""
+                        }
                     )
                 } else {
                     named += live.min(text::BRIEF_TASKS);
@@ -455,20 +461,13 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
             diff,
         } => {
             let file = facts.file(&path)?;
-            let mut answer = text::file(&file, now);
+            let mut answer = text::file(&file, now, text::FILE_REPLY);
             // PA1: a merge that changed this file after the copy was made.
             if let Some(merged) = facts.merges_of(&path)?.last() {
                 let note = text::one(&text::merge_note(merged, &path, now));
                 // The note first; the rest of the answer as fits FILE_REPLY.
                 let room = text::FILE_REPLY.saturating_sub(note.chars().count() + 2);
-                if answer.chars().count() > room {
-                    answer = answer
-                        .chars()
-                        .take(room.saturating_sub(1))
-                        .collect::<String>()
-                        + "…";
-                }
-                answer = format!("{note}\n\n{answer}");
+                answer = format!("{note}\n\n{}", text::file(&file, now, room));
             }
             if diff {
                 answer = with_patches(answer, &facts, &file, started)?;
@@ -482,7 +481,7 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
         } => {
             let facts = Facts::open_waiting(&server.data, &project, &session, READ_WAIT)?;
             let file = facts.file(&path)?;
-            let answer = text::file(&file, now);
+            let answer = text::file(&file, now, text::FILE_REPLY);
             if diff {
                 with_patches(answer, &facts, &file, started)?
             } else {

@@ -169,7 +169,8 @@ fn brief_with(
     // MP4: early, so that nothing longer takes its room.
     sentences.extend(gaps::gap(
         &shared.gaps,
-        "it may share files with you that aren't listed",
+        false,
+        "files shared with you may be missing here",
     ));
     for task in live.iter().take(BRIEF_TASKS) {
         let files = task.files.added + task.files.modified + task.files.deleted;
@@ -761,6 +762,7 @@ fn status_with(
         .or(shared.behind.as_deref());
     let gap = gaps::gap(
         &shared.gaps,
+        true,
         "shared files and conflicts may be missing here and the merge order may change",
     );
     (lines, footer(now, as_of, behind, gap))
@@ -776,8 +778,9 @@ fn did(kind: &str) -> &'static str {
 }
 
 /// `noon_file`: who changed or touched one file, the files near it others
-/// changed, and predicted conflicts in it.
-pub fn file(facts: &FileFacts, now: i64) -> String {
+/// changed, and predicted conflicts in it; in `limit` characters (`FILE_REPLY`, less what
+/// the caller says before it), its footer whole.
+pub fn file(facts: &FileFacts, now: i64, limit: usize) -> String {
     let mut lines = Vec::new();
     let edited: Vec<_> = facts
         .edited_by
@@ -796,7 +799,7 @@ pub fn file(facts: &FileFacts, now: i64) -> String {
         && facts.conflicts.is_empty()
     {
         // AF1: not an all-clear while others still work.
-        let mut line = if facts.gaps.is_empty() {
+        let mut line = if facts.gaps.others.is_empty() {
             format!(
                 "No other running task changed, touched or depends on {} yet.",
                 facts.path
@@ -881,9 +884,13 @@ pub fn file(facts: &FileFacts, now: i64) -> String {
             now,
             facts.as_of,
             facts.behind.as_deref(),
-            gaps::gap(&facts.gaps, "a change to this file may be missing here"),
+            gaps::gap(
+                &facts.gaps,
+                false,
+                "a change to this file may be missing here",
+            ),
         ),
-        FILE_REPLY,
+        limit,
         "the rest was cut",
     )
 }
@@ -927,6 +934,7 @@ pub fn find(found: &Found, limit: usize, now: i64) -> String {
             found.behind.as_deref(),
             gaps::gap(
                 &found.gaps,
+                false,
                 "files and who changed them may be missing here",
             ),
         ),

@@ -84,16 +84,17 @@ pub fn overlays(store: &Store, sessions: &[String]) -> Result<BTreeMap<String, O
 }
 
 /// MP4: whether a task's overlay holds everything it changed, as far as its last listing
-/// knows: false when it was never listed, or the last listing failed or was cut off.
-pub fn whole(store: &Store, session: &str) -> Result<bool> {
-    let limited: Option<bool> = store
+/// knows (false: that one failed or was cut off); `None` when it was never listed.
+pub fn whole(store: &Store, session: &str) -> Result<Option<bool>> {
+    Ok(store
         .conn
         .prepare_cached(
-            "SELECT tracking_limited OR listed_at IS NULL FROM overlay_sessions WHERE session = ?1",
+            "SELECT CASE WHEN tracking_limited THEN 0 WHEN listed_at IS NOT NULL THEN 1 END
+             FROM overlay_sessions WHERE session = ?1",
         )?
         .query_row([session], |r| r.get(0))
-        .optional()?;
-    Ok(limited == Some(false))
+        .optional()?
+        .flatten())
 }
 
 /// A task that changed a path: its overlay row's status and when it was seen.

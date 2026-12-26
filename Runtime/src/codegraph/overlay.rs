@@ -234,14 +234,20 @@ fn listed(worktree: &Path, base_head: &str) -> Result<Listed> {
     )?;
     let (status, mut limited) = complete(status, cut);
     let mut paths: BTreeSet<Vec<u8>> = status_paths(&status).into_iter().collect();
-    let head = git
-        .text(&["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"])
-        .ok();
-    let merge_base = if base_head.is_empty() {
-        None
-    } else {
-        git.text(&["merge-base", "--end-of-options", "HEAD", base_head])
-            .ok()
+    // MP4 review: "there is none" (exit 1) isn't "Git couldn't say" (a busy computer), which
+    // would hide what the task committed: that listing failed.
+    let one = |args: &[&str]| -> Result<Option<String>> {
+        let (none, out, _) = git.status_bytes(args, 4096)?;
+        let out = String::from_utf8(out)?.trim_end().to_owned();
+        Ok((!none && !out.is_empty()).then_some(out))
+    };
+    let commit = "HEAD^{commit}";
+    let head = one(&["rev-parse", "--verify", "-q", "--end-of-options", commit])?;
+    let merge_base = match &head {
+        Some(head) if !base_head.is_empty() => {
+            one(&["merge-base", "--end-of-options", head, base_head])?
+        }
+        _ => None,
     };
     if let Some(merge_base) = &merge_base {
         let (_, committed, cut) = git.status_bytes(

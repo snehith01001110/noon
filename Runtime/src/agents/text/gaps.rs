@@ -7,8 +7,10 @@ use crate::agents::facts::Gaps;
 const NAMED: usize = 2;
 
 /// "Noon doesn't have all changes of “A” yet, so WHAT." `None` when nothing is missing.
-pub(super) fn gap(gaps: &Gaps, what: &str) -> Option<String> {
-    if gaps.is_empty() {
+/// `own`: this task's are told too; only where it matters, since an agent knows its own.
+pub(super) fn gap(gaps: &Gaps, own: bool, what: &str) -> Option<String> {
+    let own = own && gaps.own;
+    if !own && gaps.others.is_empty() {
         return None;
     }
     let names: Vec<String> = gaps
@@ -18,9 +20,9 @@ pub(super) fn gap(gaps: &Gaps, what: &str) -> Option<String> {
         .map(|t| t.name.clone())
         .collect();
     let others = and_more(&names, gaps.others.len());
-    let whose = match (gaps.own, names.is_empty()) {
-        (true, true) => "your task".into(),
-        (true, false) => format!("your task, {others}"),
+    let whose = match (own, names.is_empty()) {
+        (true, true) => "your own task".into(),
+        (true, false) => format!("your own task and {others}"),
         _ => others,
     };
     Some(format!(

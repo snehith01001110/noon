@@ -5,8 +5,8 @@
 1352 Atlas/Views/WorkspaceCanvasView.swift
 1121 Core/Sources/AtlasCore/ArchitectureProjection.swift
 1018 Core/Sources/AtlasCore/ArchitectureProtocol.swift
-1123 Runtime/src/agents/facts.rs
-1940 Runtime/src/agents/tests.rs
+1117 Runtime/src/agents/facts.rs
+1908 Runtime/src/agents/tests.rs
 2404 Runtime/src/architecture/compose.rs
 1156 Runtime/src/architecture/dockerimage.rs
 1671 Runtime/src/architecture/grpc.rs
@@ -25,7 +25,7 @@
 5009 Runtime/src/architecture/worker.rs
 1290 Runtime/src/codegraph/coordination.rs
 1454 Runtime/src/codegraph/extract.rs
-1603 Runtime/src/codegraph/overlay/tests.rs
+1593 Runtime/src/codegraph/overlay/tests.rs
 1438 Runtime/src/codegraph/query.rs
 1999 Runtime/src/codegraph/store.rs
 1243 Runtime/src/codegraph/tests.rs

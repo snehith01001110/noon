@@ -29,7 +29,11 @@ fn told(data: &Path) -> [String; 5] {
         text::brief(&others, &shared, true, 3_000).unwrap(),
         status(false),
         status(true),
-        text::file(&facts.file("src/quiet.ts").unwrap(), 3_000),
+        text::file(
+            &facts.file("src/quiet.ts").unwrap(),
+            3_000,
+            text::FILE_REPLY,
+        ),
         text::find(&facts.find("quiet", 10).unwrap(), 10, 3_000),
     ]
 }
@@ -89,12 +93,57 @@ fn one_incomplete_task_of_six_is_named_in_every_answer_until_it_is_listed() {
         "{file}"
     );
 
-    // Never listed at all is the same gap; this task's own is told as its own.
+    // A merge's note before it leaves the reply less room: lines go, the gap doesn't.
+    let facts = Facts::open(dir.path(), "p", "me").unwrap();
+    let short = text::file(&facts.file("src/x.ts").unwrap(), 3_000, 420);
+    assert!(short.chars().count() <= 420, "{short}");
+    assert!(short.contains("more; the rest was cut"), "{short}");
+    assert!(
+        short.contains(gap) && short.ends_with("may be missing here."),
+        "{short}"
+    );
+
+    // Never listed, long after it started, is the same gap. This task's own is told only
+    // where forecasts are: it knows what it changed.
     store.put_session(&row("f", false, None)).unwrap();
     store.put_session(&row("me", true, Some(1_000))).unwrap();
-    for text in told(dir.path()) {
-        assert!(text.contains("all changes of your task, “Task f"), "{text}");
+    let [brief, status, full, file, find] = told(dir.path());
+    for text in [&status, &full] {
+        assert!(
+            text.contains("all changes of your own task and “Task f"),
+            "{text}"
+        );
     }
+    for text in [&brief, &file, &find] {
+        assert!(text.contains(gap) && !text.contains("your own"), "{text}");
+    }
+    // Only its own.
+    store.put_session(&row("f", false, Some(2_000))).unwrap();
+    let [brief, status, _, file, find] = told(dir.path());
+    assert!(
+        status.contains("all changes of your own task yet"),
+        "{status}"
+    );
+    for text in [&brief, &file, &find] {
+        assert!(!text.contains("doesn't have"), "{text}");
+    }
+    // One that just started has no listing yet, and nothing is missing.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    store.put_session(&row("me", false, Some(2_000))).unwrap();
+    let mut record = session("new", "p", "Codex", "preparing", now, "Task new");
+    db.save_session(&record).unwrap();
+    record.state = "running".into();
+    db.save_session(&record).unwrap();
+    for text in told(dir.path()) {
+        assert!(!text.contains("doesn't have"), "{text}");
+    }
+    store.put_session(&row("new", true, None)).unwrap();
+    assert!(told(dir.path())[0].contains("all changes of “Task new”"));
+    store.put_session(&row("new", false, Some(2_000))).unwrap();
+
     // Listed again: said no more.
     store.put_session(&row("f", false, Some(2_000))).unwrap();
     store.put_session(&row("me", false, Some(2_000))).unwrap();
