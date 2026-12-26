@@ -61,6 +61,9 @@ pub struct Session {
     /// before Noon's; kept for Resume. Absent when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent_options: Vec<String>,
+    /// AT1: the files the user attached, in the task's own folder (`attachments`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<crate::attachments::Attachment>,
     /// PL6: the title the agent gave its conversation, and its source (`terminal`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_title: Option<String>,
@@ -349,6 +352,13 @@ impl Database {
             .query_row("SELECT data FROM sessions WHERE id=?1", [id], |r| r.get(0))
             .context("unknown session")?;
         Ok(serde_json::from_str(&data)?)
+    }
+    pub fn has_session(&self, id: &str) -> Result<bool> {
+        Ok(self.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1)",
+            [id],
+            |r| r.get(0),
+        )?)
     }
     pub fn save_session(&self, session: &Session) -> Result<()> {
         self.save_session_binding(session, None, false)

@@ -144,6 +144,14 @@ class Audit:
         for item in entries(self.data / 'task-temp'):
             if UUID.fullmatch(item.name) and (why := self.gone(item.name)):
                 self.add('task temporary folder', item, why)
+        # AT1: files sent for a task that hasn't started: kept while it waits for a merge, else a day.
+        for item in entries(self.data / 'attachment-uploads'):
+            if item.name in self.tasks:
+                self.add('unmoved attachments', item, 'its task started without them')
+            elif f'start_after:{item.name}' not in self.keys:
+                newest = max(os.lstat(path).st_mtime for path in [item, *entries(item)])
+                if time.time() - newest > 24 * 60 * 60:
+                    self.add('unused attachments', item, 'no task started with them for a day')
         for item in entries(self.data / 'removing'):
             self.add('files being deleted', item, 'their deletion has not finished')
         for identity, phase in sorted(self.cleanups.items()):

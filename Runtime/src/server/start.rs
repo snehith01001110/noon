@@ -30,6 +30,9 @@ pub(super) struct Start {
     /// PL5: the agent's own options (model, mode, others) before Noon's.
     #[serde(default)]
     agent_options: Vec<String>,
+    /// AT1: the files sent for it (`attachment.put`), all of which must be here.
+    #[serde(default)]
+    pub(super) attachments: Vec<crate::attachments::Attachment>,
 }
 
 impl Start {
@@ -59,6 +62,10 @@ impl Start {
             }
             crate::agent_options::validate(&self.agent_options, &self.provider)?;
         }
+        if !self.attachments.is_empty() && self.integration.is_none() {
+            bail!("Attachments are for Claude Code and Codex");
+        }
+        crate::attachments::validate(&self.attachments)?;
         Ok(())
     }
 }
@@ -116,12 +123,7 @@ impl Server {
         } else {
             None
         };
-        let exists: bool = self.db.0.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1)",
-            [&id],
-            |r| r.get(0),
-        )?;
-        if exists {
+        if self.db.has_session(&id)? {
             let existing = self.db.session(&id)?;
             if existing.project_id != p.project_id
                 || existing.title != p.title
@@ -135,6 +137,7 @@ impl Server {
                 || existing.effective_prompt != effective_prompt
                 || existing.agent_tools != (p.agent_tools == Some(false)).then_some(false)
                 || existing.agent_options != p.agent_options
+                || existing.attachments != p.attachments
                 || crate::copies::is_copy(&existing)
                 || !self.same_copies(&id, &p.also)?
             {
@@ -146,6 +149,7 @@ impl Server {
             bail!("{RUNNING_LIMIT}");
         }
         p.check()?;
+        self.attachments_arrived(&id, &p.attachments)?;
         if let Some(draft_id) = &p.draft_id {
             let (project, title): (String, String) = self
                 .db
@@ -251,6 +255,7 @@ impl Server {
             agent_tools: (p.agent_tools == Some(false)).then_some(false),
             copy_of: None,
             agent_options: p.agent_options,
+            attachments: p.attachments,
             agent_title: None,
             agent_title_source: None,
             agent_model: None,
@@ -273,7 +278,10 @@ impl Server {
             let records: Vec<Session> = copies.iter().map(|(copy, _)| copy.clone()).collect();
             crate::copies::save_intent(&self.db, &session, &records)?;
         }
-        match self.prepare(&session, &identity) {
+        let prepared = self
+            .deliver_attachments(&session)
+            .and_then(|()| self.prepare(&session, &identity));
+        match prepared {
             Ok(runner) => {
                 self.left_after_stop.remove(&id);
                 self.runners.insert(id.clone(), runner);
@@ -414,6 +422,7 @@ impl Server {
             bail!("Worker identity contradicts session workspace");
         }
         worktree.validate_locked(identity)?;
+        self.deliver_attachments(&session)?;
         let owner_record = iso_code::restricted::created_owner(owner_intent)?;
         session.base_commit = Some(owner_record.base_commit.clone());
         self.db.save_prepared_session(&session, worktree)?;

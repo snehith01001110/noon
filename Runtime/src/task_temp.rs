@@ -11,7 +11,7 @@ mod sockets;
 
 const FOLDER: &str = "task-temp";
 
-fn private_directory(path: &Path) -> Result<()> {
+pub(crate) fn private_directory(path: &Path) -> Result<()> {
     match fs::DirBuilder::new().mode(0o700).create(path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => {
@@ -154,7 +154,7 @@ impl<'a> Paths<'a> {
     }
 }
 
-fn prepare(data: &Path, id: &str) -> Result<PathBuf> {
+pub(crate) fn prepare(data: &Path, id: &str) -> Result<PathBuf> {
     crate::ids::Uuid::parse_str(id)?;
     let parent = data.join(FOLDER);
     private_directory(&parent)?;
