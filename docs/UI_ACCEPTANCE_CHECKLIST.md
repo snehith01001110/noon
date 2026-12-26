@@ -2113,7 +2113,7 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   history, then use Latest and check input works once catch-up ends.
 - [ ] For the SSH typing checkpoint, type in a task terminal and a terminal-panel
   shell on your own SSH host while agents are working. Record the keystroke
-  timings beside the disposable-host report in [#190](https://github.com/snehith01001110/noon/issues/190).
+  timings beside the disposable-host report from [#190](https://github.com/snehith01001110/noon/issues/190).
 - [ ] First connection to a clean Linux host from an installed/extracted app:
   install completes, supported agents run, and update/removal words are clear.
 - [ ] **A subfolder added over SSH (pending):** Add Project over SSH and choose a

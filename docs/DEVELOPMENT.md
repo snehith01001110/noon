@@ -583,6 +583,20 @@ and sends no real alert; compositing/visual and real-agent acceptance remain pen
 `--skip-load` runs latency only; `--load-only --count 3 --seconds 30` runs app load.
 Keep heavy builds and other performance harnesses out of the measurement interval.
 
+### A hook that times out on a host
+
+Claude Code and Codex stop a hook after 2 s ("hook … timed out"). Noon ends its own work
+sooner (`hook_limit.rs`), but the agent's limit also counts the shell and the loading of
+Noon's program from the host's disk. To see whether that is the delay, on the host:
+
+```sh
+df -T ~/.noon
+time ~/.noon/runtime/<version>/atlas-runtime version
+```
+
+Over half a second means the program loads too slowly for the limit, which would have to
+be raised. For Codex that changes the trusted definition, so it asks for trust again.
+
 ## Typing over SSH against the sprint's bars (ST1)
 
 `scripts/measure_ssh_typing.sh` measures what the SSH typing sprint (#163) promises:

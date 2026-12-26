@@ -185,6 +185,8 @@ line when a change makes it untrue.
   reopened, already visited terminal can also show recent output during a long
   catch-up. The preview is for viewing. Scrollback and input use the retained
   terminal, which restores its output and modes before accepting input.
+- **A slow host disk:** agents stop a hook after 2 s, and Noon's own limit starts only once its
+  program is loaded from that disk (DEVELOPMENT.md, "A hook that times out on a host").
 - **Themes:** a change closes popovers and takes the keyboard from the terminal (click it
   again); macOS's own text fields and system sheets keep their greys.
 - **Files named in a terminal:** ⌘-click only; a name with no folder (`app.ts`) isn't a

@@ -100,8 +100,6 @@ separate hosts ([AS2](https://github.com/snehith01001110/noon/issues/217)).
 - A clean passing `verify.sh full` is recorded and reused by a release candidate
   with the identical tree, so running it early shortens the release.
 - Codex's upstream is reviewed through 0.169.0 (November 19).
-- The site's blog is live (thenoonlight.com/blog/; README there, "Writing a
-  post").
 - Opus 5.5 at high effort is the standing executor and reviewer selection (November 6); an
   issue that names a model follows AGENTS.md's model check.
 - App files sit at their size limits (`scripts/file_sizes.txt`): split before adding, and stage
@@ -121,6 +119,8 @@ separate hosts ([AS2](https://github.com/snehith01001110/noon/issues/217)).
   running), macOS and Windows hosts, automatic task
   decomposition, test-result ingestion.
 - Accounts, billing.
+- The paid measurements of parallel agents (PA9, PA10: about 200 agent runs); the plan is in
+  [#183](https://github.com/snehith01001110/noon/issues/183).
 - Replace across files.
 - Renaming local task branches to `noon/<id>` (a change in `iso-code`).
 - GUI automation frameworks and screenshot campaigns.
