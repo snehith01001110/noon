@@ -3,16 +3,23 @@
 
 use std::{
     convert::Infallible,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
-use hyper::{body::Incoming, service::service_fn, Request, Response};
-use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper::{body::Incoming, service::service_fn, Method, Request, Response};
+use hyper_rustls::HttpsConnectorBuilder;
+use hyper_util::{
+    client::legacy::Client,
+    rt::{TokioExecutor, TokioIo},
+};
 use noon_push::{
-    apns::{Apns, Signer},
+    apns::{http2_client, Apns, ApnsClient, Signer},
     serve, tls, Server,
 };
 use serde_json::{json, Value};
@@ -37,13 +44,13 @@ impl Got {
 
 struct Setup {
     url: String,
-    mac: reqwest::Client,
+    mac: ApnsClient,
     got: Arc<Mutex<Vec<Got>>>,
     answer: Arc<Mutex<(u16, &'static str)>>,
+    connections: Arc<AtomicUsize>,
 }
 
 async fn setup() -> Setup {
-    let _ = noon_push::provider().install_default();
     let dir = std::env::temp_dir().join(format!(
         "noon-push-{}-{:?}",
         std::process::id(),
@@ -57,20 +64,29 @@ async fn setup() -> Setup {
         format!("{}{}", made.signing_key.serialize_pem(), made.cert.pem()),
     )
     .unwrap();
-    let root = reqwest::Certificate::from_der(made.cert.der()).unwrap();
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(made.cert.der().clone()).unwrap();
+    let client_config =
+        rustls::ClientConfig::builder_with_provider(Arc::new(noon_push::provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
 
     let got = Arc::new(Mutex::new(Vec::new()));
     let answer = Arc::new(Mutex::new((200, "")));
+    let connections = Arc::new(AtomicUsize::new(0));
     let apple = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let apple_url = format!("https://{}", apple.local_addr().unwrap());
     let mut config = (*tls(&pem).unwrap()).clone();
     config.alpn_protocols = vec![b"h2".to_vec()];
     let acceptor = TlsAcceptor::from(Arc::new(config));
     {
-        let (got, answer) = (got.clone(), answer.clone());
+        let (got, answer, connections) = (got.clone(), answer.clone(), connections.clone());
         tokio::spawn(async move {
             loop {
                 let (stream, _) = apple.accept().await.unwrap();
+                connections.fetch_add(1, Ordering::Relaxed);
                 let (acceptor, got, answer) = (acceptor.clone(), got.clone(), answer.clone());
                 tokio::spawn(async move {
                     let Ok(stream) = acceptor.accept(stream).await else {
@@ -109,29 +125,33 @@ async fn setup() -> Setup {
         });
     }
 
-    let client = || {
-        reqwest::Client::builder()
-            .tls_certs_only([root.clone()])
-            .timeout(Duration::from_secs(10))
-            .build()
-            .unwrap()
-    };
+    let apple_client = HttpsConnectorBuilder::new()
+        .with_tls_config(client_config.clone())
+        .https_only()
+        .enable_http2()
+        .build();
+    let mac_client = HttpsConnectorBuilder::new()
+        .with_tls_config(client_config)
+        .https_only()
+        .enable_http1()
+        .build();
     let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let apns = Apns {
         signer: Signer::new(&key.serialize_pem(), "ABC1234567", "TEAM123456").unwrap(),
         topic: "dev.example.app".into(),
         production: apple_url.clone(),
         sandbox: format!("{apple_url}/sandbox"),
-        client: client(),
+        client: http2_client(apple_client),
     };
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("https://{}", listener.local_addr().unwrap());
     tokio::spawn(serve(Arc::new(Server::new(apns)), listener, pem));
     Setup {
         url,
-        mac: client(),
+        mac: Client::builder(TokioExecutor::new()).build(mac_client),
         got,
         answer,
+        connections,
     }
 }
 
@@ -141,16 +161,26 @@ impl Setup {
     }
 
     async fn raw(&self, body: String) -> (u16, Value) {
-        let answer = self
-            .mac
-            .post(format!("{}/v1/push", self.url))
-            .body(body)
-            .send()
-            .await
-            .unwrap();
-        let status = answer.status().as_u16();
-        let body = answer.bytes().await.unwrap();
+        let (status, body) = self
+            .request(Method::POST, "/v1/push", Bytes::from(body))
+            .await;
         (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    async fn request(&self, method: Method, path: &str, body: Bytes) -> (u16, Bytes) {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("{}{path}", self.url))
+            .body(Full::new(body))
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let answer = self.mac.request(request).await.unwrap();
+            let status = answer.status().as_u16();
+            let body = answer.into_body().collect().await.unwrap().to_bytes();
+            (status, body)
+        })
+        .await
+        .unwrap()
     }
 
     fn last(&self) -> Got {
@@ -189,6 +219,7 @@ async fn a_push_reaches_apple_as_apple_wants_it() {
     assert_eq!(got.header("apns-push-type"), "liveactivity");
     assert_eq!(got.header("apns-priority"), "5");
     assert_eq!(got.body["aps"]["event"], "update");
+    assert_eq!(s.connections.load(Ordering::Relaxed), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -204,6 +235,13 @@ async fn the_mac_hears_what_apple_said() {
         s.push(alert(&phone)).await,
         (502, json!({"reason": "InvalidProviderToken"}))
     );
+    let sent = s.got.lock().unwrap().len();
+    *s.answer.lock().unwrap() = (403, "ExpiredProviderToken");
+    assert_eq!(
+        s.push(alert(&phone)).await,
+        (502, json!({"reason": "ExpiredProviderToken"}))
+    );
+    assert_eq!(s.got.lock().unwrap().len(), sent + 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -212,15 +250,11 @@ async fn what_isnt_a_push_never_reaches_apple() {
     assert_eq!(s.raw("{".into()).await.0, 400);
     assert_eq!(s.raw("x".repeat(6000)).await.0, 400);
     assert_eq!(s.push(alert("../../etc")).await.0, 400);
-    let health = s.mac.get(format!("{}/health", s.url)).send().await.unwrap();
-    assert_eq!(health.status().as_u16(), 200);
-    let other = s
-        .mac
-        .get(format!("{}/v1/push", s.url))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(other.status().as_u16(), 404);
+    assert_eq!(s.request(Method::GET, "/health", Bytes::new()).await.0, 200);
+    assert_eq!(
+        s.request(Method::GET, "/v1/push", Bytes::new()).await.0,
+        404
+    );
     assert!(s.got.lock().unwrap().is_empty());
 }
 

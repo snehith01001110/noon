@@ -5,11 +5,11 @@
 //! NOON_PUSH_KEY (Apple's .p8 file), NOON_PUSH_KEY_ID, NOON_PUSH_TEAM_ID and
 //! NOON_PUSH_TOPIC (the app's bundle ID).
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{path::PathBuf, sync::Arc};
 
 use anyhow::{Context, Result};
 use noon_push::{
-    apns::{Apns, Signer},
+    apns::{apple_client, Apns, Signer},
     serve, Server,
 };
 
@@ -29,7 +29,6 @@ fn main() {
 
 #[tokio::main]
 async fn run() -> Result<()> {
-    let _ = noon_push::provider().install_default();
     let key = setting("NOON_PUSH_KEY")?;
     let key = std::fs::read_to_string(&key).with_context(|| format!("couldn't read {key}"))?;
     let signer = Signer::new(
@@ -37,18 +36,12 @@ async fn run() -> Result<()> {
         &setting("NOON_PUSH_KEY_ID")?,
         &setting("NOON_PUSH_TEAM_ID")?,
     )?;
-    let client = reqwest::Client::builder()
-        .https_only(true)
-        .timeout(Duration::from_secs(15))
-        .http2_keep_alive_interval(Duration::from_secs(60))
-        .build()
-        .context("couldn't set up the connection to Apple")?;
     let apns = Apns {
         signer,
         topic: setting("NOON_PUSH_TOPIC")?,
         production: "https://api.push.apple.com".into(),
         sandbox: "https://api.sandbox.push.apple.com".into(),
-        client,
+        client: apple_client()?,
     };
     let listen = setting("NOON_PUSH_LISTEN")?;
     let listener = tokio::net::TcpListener::bind(&listen)

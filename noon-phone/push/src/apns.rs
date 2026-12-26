@@ -11,17 +11,49 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
     Engine,
 };
+use bytes::Bytes;
+use http_body_util::{BodyExt, Full};
+use hyper::{header::AUTHORIZATION, Request};
+use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
+use hyper_util::{
+    client::legacy::{connect::HttpConnector, Client},
+    rt::{TokioExecutor, TokioTimer},
+};
 use ring::{
     rand::SystemRandom,
     signature::{EcdsaKeyPair, ECDSA_P256_SHA256_FIXED_SIGNING},
 };
 use serde_json::{json, Value};
+use tokio::time::{timeout_at, Instant as TokioInstant};
 
 use crate::request::{Kind, Push, What};
 
 /// Apple refuses a token over an hour old, and one renewed within 20 minutes.
 const TOKEN_LIFE: Duration = Duration::from_secs(45 * 60);
 const TOKEN_MIN_LIFE: Duration = Duration::from_secs(21 * 60);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
+pub type ApnsClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
+
+/// APNs requires HTTP/2 over TLS. Use the platform's certificate verifier.
+pub fn apple_client() -> Result<ApnsClient> {
+    let connector = HttpsConnectorBuilder::new()
+        .with_provider_and_platform_verifier(crate::provider())
+        .context("couldn't set up the connection to Apple")?
+        .https_only()
+        .enable_http2()
+        .build();
+    Ok(http2_client(connector))
+}
+
+pub fn http2_client(connector: HttpsConnector<HttpConnector>) -> ApnsClient {
+    Client::builder(TokioExecutor::new())
+        .timer(TokioTimer::new())
+        .pool_timer(TokioTimer::new())
+        .http2_only(true)
+        .http2_keep_alive_interval(Duration::from_secs(60))
+        .build(connector)
+}
 
 /// The APNs key (`AuthKey_….p8`) and what signs with it.
 pub struct Signer {
@@ -176,12 +208,12 @@ pub struct Apns {
     pub topic: String,
     pub production: String,
     pub sandbox: String,
-    pub client: reqwest::Client,
+    pub client: ApnsClient,
 }
 
 impl Apns {
     pub async fn send(&self, push: &Push) -> Outcome {
-        let body = payload(push, unix_now()).to_string();
+        let body = Bytes::from(payload(push, unix_now()).to_string());
         let mut last = Outcome::Later;
         // Once more with a new token when Apple calls this one expired.
         for refused in [false, true] {
@@ -195,10 +227,8 @@ impl Apns {
                 &self.production
             };
             let live = push.kind != Kind::Alert;
-            let mut request = self
-                .client
-                .post(format!("{host}/3/device/{}", push.to))
-                .header("authorization", format!("bearer {token}"))
+            let mut request = Request::post(format!("{host}/3/device/{}", push.to))
+                .header(AUTHORIZATION, format!("bearer {token}"))
                 .header(
                     "apns-push-type",
                     if live { "liveactivity" } else { "alert" },
@@ -224,18 +254,23 @@ impl Apns {
             if let (false, Some(collapse)) = (live, &push.collapse) {
                 request = request.header("apns-collapse-id", collapse);
             }
-            let Ok(answer) = request.body(body.clone()).send().await else {
+            let Ok(request) = request.body(Full::new(body.clone())) else {
+                return Outcome::Later;
+            };
+            let deadline = TokioInstant::now() + REQUEST_TIMEOUT;
+            let Ok(Ok(answer)) = timeout_at(deadline, self.client.request(request)).await else {
                 return Outcome::Later;
             };
             let status = answer.status().as_u16();
-            let reason = answer
-                .bytes()
-                .await
-                .ok()
-                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-                .and_then(|v| v["reason"].as_str().map(str::to_string))
+            let reason = match timeout_at(deadline, answer.into_body().collect()).await {
+                Ok(Ok(body)) => serde_json::from_slice::<Value>(&body.to_bytes()).ok(),
+                _ => None,
+            };
+            let reason = reason
+                .as_ref()
+                .and_then(|v| v["reason"].as_str())
                 .unwrap_or_default();
-            last = outcome(status, &reason);
+            last = outcome(status, reason);
             if status != 403 || reason != "ExpiredProviderToken" {
                 break;
             }
