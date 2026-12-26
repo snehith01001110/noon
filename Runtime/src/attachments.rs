@@ -361,9 +361,10 @@ pub fn remove_uploads(data: &Path, task: &str) -> Result<()> {
     let folder = uploads(data).join(task);
     if crate::workspace_loss::folder_exists(&folder)? {
         let trash = crate::workspace_discard::trash(data);
-        fs::create_dir_all(&trash)?;
         let removed = trash.join(format!("{task}.uploads.{}", crate::ids::Uuid::new_v4()));
-        fs::rename(&folder, removed)?;
+        let aside = || fs::create_dir_all(&trash).and_then(|()| fs::rename(&folder, &removed));
+        // The emptied folder can be removed between the two: once more.
+        aside().or_else(|_| aside())?;
     }
     Ok(())
 }

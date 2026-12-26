@@ -272,13 +272,16 @@ private func image(_ type: UTType, side: Int = 40) throws -> Data {
     put { board.setData(png + Data([1]), forType: .png) }
     give(task)
     try await fixture.wait("the refusal") { store.terminalFiles.isEmpty }
-    try check(said.last == TaskAttachments.notAdded(["Pasted image.png"], why: "The connection was lost"), "said: \(said)")
-    // With the terminal gone from the screen it is an alert, with every file's name.
+    try check(said.last == TaskAttachments.notAdded(["Pasted image.png"], error: RuntimeFailure("The connection was lost")), "said: \(said)")
+    // With the terminal gone from the screen it is an alert, which keeps every file's name
+    // although it puts the client's own words into others.
+    try fixture.set(#"{"refuse": 1, "message": "Runtime disconnected. Workspaces retained."}"#)
     said = []; shown = false
     put { board.writeObjects([picture as NSURL, note as NSURL]) }
     give(task)
     try await fixture.wait("the second refusal") { store.terminalFiles.isEmpty }
-    try check(store.runtimeError == TaskAttachments.notAdded(["shot 9.png", "a note.txt"], why: "The connection was lost"), "the alert: \(store.runtimeError ?? "none")")
+    let alert = AtlasIssue(store.runtimeError ?? "none").message
+    try check(alert == "“shot 9.png”, “a note.txt” weren’t added: Noon lost its connection. Click Reconnect.", "the alert: \(alert)")
     store.runtimeError = nil; shown = true
     try check(try typed(task).isEmpty, "it was pasted: \((try? typed(task)).debugDescription)")
     try fixture.set("{}")

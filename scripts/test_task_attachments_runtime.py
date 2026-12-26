@@ -6,7 +6,7 @@ installed one never runs; records each request in LOG; and does what CONTROL say
     test_task_attachments_runtime.py RUNTIME DATA CONTROL LOG AGENT
 
 CONTROL is a JSON object: `refuse` (the nth `attachment.put` from now fails, then the
-rest too, as a lost upload does), `old` (the capabilities aren't offered)."""
+rest too, as a lost upload does, saying `message`), `old` (the capabilities aren't offered)."""
 import json
 import pathlib
 import subprocess
@@ -55,7 +55,7 @@ for line in sys.stdin.buffer:
         refuse = options().get('refuse')
         puts = puts + 1 if refuse else 0
         if refuse and puts >= refuse:
-            say(json.dumps(dict(version=1, id=request['id'], error=dict(code='operation_failed', message='The connection was lost'))).encode() + b'\n')
+            say(json.dumps(dict(version=1, id=request['id'], error=dict(code='operation_failed', message=options().get('message', 'The connection was lost')))).encode() + b'\n')
             continue
     methods[request['id']] = method
     child.stdin.write(line)

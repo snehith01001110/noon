@@ -60,7 +60,11 @@ import AtlasTerminal
         if queue.uploading == 0, !queue.pasting, queue.saved.isEmpty { terminalFiles[id] = nil }
     }
     /// Over the terminal, or as an alert when it isn't on screen any more: never lost.
-    private func tell(_ text: String, _ say: (String) -> Bool) { if !say(text) { runtimeError = text } }
+    private func tell(_ text: String, _ say: (String) -> Bool) { if !say(text) { alert(text) } }
+    /// After what an alert already says: each names files the user would otherwise miss.
+    private func alert(_ text: String) {
+        runtimeError = runtimeError.map { AtlasIssue($0).message + "\n" + text } ?? text
+    }
 
     /// Saves every file, whatever becomes of the pastes meanwhile.
     private func upload(_ attachments: ComposerAttachments, to id: String, client: RuntimeClient, queue: TerminalFileQueue,
@@ -83,7 +87,7 @@ import AtlasTerminal
                 queue.saved.append(.init(name: item.name, path: path))
                 pasteSaved(queue, to: id, say: say)
             } catch {
-                tell(TaskAttachments.notAdded(items[index...].map(\.name), why: error.localizedDescription), say)
+                tell(TaskAttachments.notAdded(items[index...].map(\.name), error: error), say)
                 return
             }
         }
@@ -107,8 +111,9 @@ import AtlasTerminal
                 }
                 let waited = ContinuousClock.now - since
                 if waited > TerminalFileQueue.patience || record(id)?.state.isActive != true {
-                    if !queue.saved.isEmpty {
-                        runtimeError = queue.saved.map { TaskAttachments.notPasted($0.name, path: $0.path, why: refusal) }.joined(separator: "\n")
+                    // A removed task's files went with it.
+                    if !queue.saved.isEmpty, record(id) != nil {
+                        alert(queue.saved.map { TaskAttachments.notPasted($0.name, path: $0.path, why: refusal) }.joined(separator: "\n"))
                     }
                     queue.saved = []; queue.space = false
                     break

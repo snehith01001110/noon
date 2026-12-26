@@ -146,8 +146,11 @@ public enum TaskAttachments {
     }
     /// AT4: a file dropped on the user's own terminal of another computer.
     public static func notOnHost(_ host: String) -> String { "Files on this Mac can’t be dropped in a terminal on \(host)." }
-    /// AT4: files that never arrived, by name (three at most).
-    public static func notAdded(_ names: [String], why: String) -> String {
+    /// AT4: files that never arrived, by name (three at most). The reason is in the words an
+    /// alert would use: it would replace the client's own, and the names with them.
+    public static func notAdded(_ names: [String], error: any Error) -> String {
+        let late = (error as? RuntimeFailure)?.code == "local_timeout"
+        let why = late ? "The task’s computer took too long to answer." : AtlasIssue(error.localizedDescription).message
         let shown = names.prefix(3).map { "“\(shownName($0))”" }.joined(separator: ", ")
         let all = names.count > 3 ? "\(shown) and \(names.count - 3) more" : shown
         return "\(all) \(names.count == 1 ? "wasn’t" : "weren’t") added: \(why)"
@@ -241,12 +244,15 @@ extension RuntimeClient {
         var params = attachment.fields
         params["task"] = .string(task); params["offset"] = .number(Double(offset)); params["data"] = .string(piece.base64EncodedString())
         if started { params["started"] = .bool(true) }
-        var tries = 0
+        var tries = 0, unanswered = 0
         while true {
             do { return try await request("attachment.put", params: .object(params), timeout: 60, as: TaskAttachments.Received.self) }
             catch let failure as RuntimeFailure where (failure.code == "busy" || failure.code == "not_sent") && tries < 40 {
                 tries += 1
                 try await Task.sleep(for: .milliseconds(250))
+            } catch let failure as RuntimeFailure where failure.code == "local_timeout" && unanswered < 2 {
+                // Sent, its answer late: the same piece again only says how much is there.
+                unanswered += 1
             }
         }
     }

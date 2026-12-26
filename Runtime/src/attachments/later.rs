@@ -112,7 +112,8 @@ pub fn put(
         "an attachment's place is taken by another file"
     );
     fs::rename(staging.join(&attachment.file), &target)?;
-    remove_uploads(data, task)?;
+    // The file is there: what is left of its upload goes now, or when the runtime starts.
+    let _ = remove_uploads(data, task);
     Ok(Arrived {
         received: attachment.size,
         done: true,
