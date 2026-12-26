@@ -10,6 +10,8 @@
 # --accessibility draws as under Increase Contrast and Reduce Transparency (PL18).
 # --theme draws in a Zed theme file's colours (scripts/fixtures/themes/blueprint.json shows
 # what doesn't follow the theme).
+# --layout-fixture FILE FOCUS ENGINE draws an opened system from a committed architecture
+# fixture. ENGINE is native or elk; use ATLAS_LAYOUT_HELPER and ATLAS_LAYOUT_ELK for elk.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=build/PL0/screens
@@ -18,6 +20,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --out) out="$2"; shift 2 ;;
         --only|--theme) args+=("$1" "$2"); shift 2 ;;
+        --layout-fixture) args+=("$1" "$2" "$3" "$4"); shift 4 ;;
         --check|--accessibility) args+=("$1"); shift ;;
         *) echo "usage: scripts/render_screens.sh [--out DIR] [--only a,b] [--check] [--accessibility] [--theme FILE]" >&2; exit 2 ;;
     esac

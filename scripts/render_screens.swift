@@ -20,6 +20,13 @@ import UserNotifications
 
 private struct RenderFailure: Error, CustomStringConvertible { let description: String }
 
+private struct LayoutFixture {
+    enum Engine: String { case native, elk }
+    let file: URL
+    let focus: String
+    let engine: Engine
+}
+
 private struct Options {
     var fixture = URL(fileURLWithPath: "scripts/fixtures/screens")
     var out = URL(fileURLWithPath: "build/PL0/screens")
@@ -30,6 +37,7 @@ private struct Options {
     var accessibility = false
     /// A Zed theme file, added and chosen as Settings → Appearance does.
     var theme: URL?
+    var layoutFixture: LayoutFixture?
     init() throws {
         var arguments = CommandLine.arguments.dropFirst().makeIterator()
         while let argument = arguments.next() {
@@ -41,6 +49,12 @@ private struct Options {
             case "--check": check = true
             case "--accessibility": accessibility = true
             case "--theme": theme = URL(fileURLWithPath: arguments.next() ?? "")
+            case "--layout-fixture":
+                guard let file = arguments.next(), let focus = arguments.next(),
+                      let engine = arguments.next().flatMap(LayoutFixture.Engine.init(rawValue:)) else {
+                    throw RenderFailure(description: "--layout-fixture takes FILE FOCUS native|elk")
+                }
+                layoutFixture = LayoutFixture(file: URL(fileURLWithPath: file), focus: focus, engine: engine)
             default: throw RenderFailure(description: "unknown argument \(argument)")
             }
         }
@@ -172,6 +186,33 @@ private let taskInput = "00000000-0000-4000-8000-000000000002"
 private let taskFinished = "00000000-0000-4000-8000-000000000005"
 private let taskMerged = "00000000-0000-4000-8000-000000000006"
 private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
+
+@MainActor private func layoutFixtureScreen(_ fixture: LayoutFixture) -> Screen {
+    let size = CGSize(width: 920, height: 640)
+    return Screen(name: fixture.engine.rawValue, summary: "Opened system from \(fixture.file.lastPathComponent)",
+                  size: size, prepare: { store in
+        let map = store.architectureMap
+        store.workspace.showProjectOnMap(projectAPI, focusMap: true)
+        try await wait("the layout fixture publication") { map.projection(projectAPI) != nil }
+        guard map.projection(projectAPI)?.publication.entities.contains(where: { $0.id == fixture.focus }) == true else {
+            throw RenderFailure(description: "the focus is missing from the layout fixture")
+        }
+        map.enter(projectID: projectAPI, entityID: fixture.focus)
+        try await wait("the opened system") {
+            map.laidOut[projectAPI]?.scene.request.focus == fixture.focus || map.layoutErrors[projectAPI] != nil
+        }
+        if let error = map.layoutErrors[projectAPI] { throw RenderFailure(description: error) }
+        guard let layout = map.laidOut[projectAPI], !layout.scene.cards.isEmpty else {
+            throw RenderFailure(description: "the opened system has no cards")
+        }
+        let expected = fixture.engine == .elk ? LayoutHelperProtocol.engineID : NativeSceneLayout.engineIdentity.id
+        guard layout.geometry.viewKey.engineID == expected else {
+            throw RenderFailure(description: "expected \(expected), got \(layout.geometry.viewKey.engineID)")
+        }
+    }, view: { _ in
+        AnyView(WorkspaceCanvasView(collapsed: .constant([])).frame(width: size.width, height: size.height))
+    })
+}
 
 /// The fixture's merge check, as the runtime would send it.
 @MainActor private var fixturePath = URL(fileURLWithPath: "scripts/fixtures/screens")
@@ -790,7 +831,11 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
         var stores: [Bool: AtlasStore] = [:]
         var clients: [RuntimeClient] = []
         defer { clients.forEach { $0.disconnect() } }
-        let chosen = screens().filter { options.only.isEmpty || options.only.contains($0.name) }
+        let chosen = if let fixture = options.layoutFixture {
+            [layoutFixtureScreen(fixture)]
+        } else {
+            screens().filter { options.only.isEmpty || options.only.contains($0.name) }
+        }
         for screen in chosen {
             let store: AtlasStore
             if let existing = stores[screen.empty] { store = existing } else {
@@ -811,6 +856,13 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                 var arguments = [options.fixture.deletingLastPathComponent().deletingLastPathComponent()
                     .appendingPathComponent("render_screens_runtime.py").path, options.fixture.path, log.path]
                 if screen.empty { arguments.append("--empty") }
+                if let fixture = options.layoutFixture {
+                    let map = store.architectureMap
+                    map.storedLevel = { _ in .standard }
+                    map.storeLevel = { _, _ in }
+                    if fixture.engine == .elk { map.configure(dataDirectory: data) }
+                    arguments += ["--layout-fixture", projectAPI, fixture.file.path]
+                }
                 let client = try RuntimeClient(transport: .process(executable: URL(fileURLWithPath: "/usr/bin/python3"),
                     arguments: arguments, environment: [:], dataDirectory: data, logName: "runtime.log"))
                 clients.append(client)
