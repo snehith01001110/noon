@@ -68,12 +68,17 @@ def main_checkout():
     return Path(output('git', '-C', str(SCRIPTS), 'rev-parse', '--path-format=absolute', '--git-common-dir')).parent
 
 
+def release_environment():
+    return {k: v for k, v in os.environ.items()
+            if not k.startswith(('GIT_TRACE2', 'ATLAS_')) and k not in ('TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID')}
+
+
 def check_dependencies(commit, *, mac_source=None):
     """Check the exact commit before a real release can dispatch."""
     command = [sys.executable, str(SCRIPTS.parent / 'check_advisories.py'), '--commit', commit]
     if mac_source is not None:
         command.extend(('--mac-release-source', mac_source))
-    code, details = ready.said(*command, timeout=240)
+    code, details = ready.said(*command, timeout=240, env=release_environment() if mac_source is not None else None)
     if code:
         raise Stop(f'dependency check for {commit[:8]} failed: {details}')
     if details:
@@ -281,8 +286,7 @@ class Release:
     def run_script(self, log, *command, env=None):
         """A command with a release run's environment: awake, and without this
         terminal's or Noon's own variables."""
-        clean = {k: v for k, v in os.environ.items()
-                 if not k.startswith(('GIT_TRACE2', 'ATLAS_')) and k not in ('TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID')}
+        clean = release_environment()
         clean.update(env or {})
         with open(self.out / log, 'w') as file:
             code = subprocess.run(['caffeinate', '-i', *map(str, command)], cwd=self.source, env=clean,

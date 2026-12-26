@@ -18,6 +18,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'scripts/release')]
 import cargo_test_again
+import check_dependencies
 import iphone
 import iphone_build
 import pipeline
@@ -639,6 +640,44 @@ class PipelineTests(unittest.TestCase):
             with self.assertRaisesRegex(Stop, 'advisory'):
                 release.resume()
         dispatch.assert_not_called()
+
+    def test_mac_preflight_checks_the_release_build_environment(self):
+        with mock.patch.dict(os.environ, {'ATLAS_RUST_TOOLCHAIN': 'terminal-only', 'RUSTUP_TOOLCHAIN': 'pinned'}), \
+                mock.patch.object(ready, 'said', return_value=(1, 'missing Rust target')) as said:
+            with self.assertRaisesRegex(Stop, 'missing Rust target'):
+                pipeline.check_dependencies('c' * 40, mac_source=self.folder)
+        self.assertEqual(said.call_args.args[-2:], ('--mac-release-source', self.folder))
+        self.assertEqual(said.call_args.kwargs['env']['RUSTUP_TOOLCHAIN'], 'pinned')
+        self.assertNotIn('ATLAS_RUST_TOOLCHAIN', said.call_args.kwargs['env'])
+
+    def test_release_requires_standard_libraries_for_linux_and_ios(self):
+        source = Path(self.folder).resolve()
+        tools = {'rustc': '1.94.1', 'zig': '0.17.1', 'cargo-zigbuild': '0.24.1'}
+        targets = ('x86_64-unknown-linux-musl', 'aarch64-unknown-linux-musl',
+                   'aarch64-apple-ios', 'aarch64-apple-ios-sim')
+
+        def rustup_proxy(command, *, cwd, text, timeout):
+            self.assertEqual(cwd, source)
+            self.assertEqual(command[4], str(source / 'scripts/remote/tool-path.sh'))
+            executable, *arguments = command[5:]
+            if arguments[:2] == ['--print', 'target-libdir']:
+                self.assertEqual(executable, 'rustc')
+                return str(source / arguments[-1]) + '\n'
+            return tools[executable]
+
+        with mock.patch.dict(os.environ, {'ATLAS_RUST_TOOLCHAIN': ''}), \
+                mock.patch.object(check_dependencies.subprocess, 'check_output', side_effect=rustup_proxy):
+            for target in targets:
+                (source / target).mkdir()
+            for target in targets[1::2]:
+                (source / target / 'libstd-fixture.rlib').touch()
+            self.assertEqual(list(check_dependencies.tool_problems(tools, source)), [
+                f'The release needs Rust target {target}: run rustup target add --toolchain 1.94.1 {target}'
+                for target in targets[::2]
+            ])
+            for target in targets[::2]:
+                (source / target / 'libstd-fixture.rlib').touch()
+            self.assertEqual(list(check_dependencies.tool_problems(tools, source)), [])
 
     def test_the_iphone_s_skipped_tests_are_in_the_mac_app_s(self):
         workflow = (ROOT / '.github/workflows/iphone.yml').read_text()

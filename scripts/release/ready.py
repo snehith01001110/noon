@@ -13,10 +13,10 @@ COMMON = Path(__file__).with_name('common.sh')
 ROOM = 40
 
 
-def said(*command, timeout=90):
+def said(*command, timeout=90, env=None):
     """(exit status, what it printed); a command that hangs or isn't there failed."""
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
     except (OSError, subprocess.TimeoutExpired) as why:
         return 1, str(why)
     return done.returncode, (done.stdout + done.stderr).strip()

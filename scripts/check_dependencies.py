@@ -19,6 +19,8 @@ PROGRAMS = {
     'iphone-link': PHONE_GRAPHS,
     'push': (('noon-phone/push', ('x86_64-unknown-linux-gnu',), ()),),
 }
+REMOTE_RELEASE_TARGETS = ('x86_64-unknown-linux-musl', 'aarch64-unknown-linux-musl')
+PHONE_RELEASE_TARGETS = ('aarch64-apple-ios', 'aarch64-apple-ios-sim')
 
 
 def direct_dependencies(manifest):
@@ -96,24 +98,45 @@ def pin_violations():
                 stages.add(stage)
 
 
+def release_tool(source, *command):
+    return subprocess.check_output(
+        ['bash', '-ec', 'source "$1"; shift; exec "$@"', 'release-tools',
+         str(source.resolve() / 'scripts/remote/tool-path.sh'), *command],
+        cwd=source, text=True, timeout=10,
+    ).strip()
+
+
+def rust_target_problems(source, selector, version, targets):
+    for target in targets:
+        try:
+            libdir = release_tool(source, 'rustc', *selector, '--print', 'target-libdir', '--target', target)
+        except (OSError, subprocess.SubprocessError):
+            yield f'Could not check Rust target {target} for toolchain {version}'
+            continue
+        # rustc prints the path even when the target libraries are missing.
+        if not any(path.is_file() for path in (source / libdir).glob('libstd-*.rlib')):
+            yield f'The release needs Rust target {target}: run rustup target add --toolchain {version} {target}'
+
+
 def tool_problems(tools, source):
-    checks = [('rustc', ['--version']), ('zig', ['version']), ('cargo-zigbuild', ['--version'])]
-    if override := os.environ.get('ATLAS_RUST_TOOLCHAIN'):
-        checks.append(('rustc', ['+' + override, '--version']))
-    for name, arguments in checks:
+    override = os.environ.get('ATLAS_RUST_TOOLCHAIN')
+    targets = PHONE_RELEASE_TARGETS if override else (*REMOTE_RELEASE_TARGETS, *PHONE_RELEASE_TARGETS)
+    checks = [('rustc', (), '--version', targets), ('zig', (), 'version', ()),
+              ('cargo-zigbuild', (), '--version', ())]
+    if override:
+        checks.append(('rustc', ('+' + override,), '--version', REMOTE_RELEASE_TARGETS))
+    for name, selector, version_flag, targets in checks:
         wanted = tools[name]
         try:
-            version = subprocess.check_output(
-                ['bash', '-ec', 'source "$1"; shift; exec "$@"', 'release-tools',
-                 str(source.resolve() / 'scripts/remote/tool-path.sh'), name, *arguments],
-                cwd=source / 'Runtime', text=True, timeout=10,
-            )
+            version = release_tool(source, name, *selector, version_flag)
         except (OSError, subprocess.SubprocessError):
             yield f'The release needs {name} {wanted}'
             continue
         found = re.search(r'\b\d+\.\d+\.\d+(?:[-+][\w.+-]+)?', version)
         if not found or found[0] != wanted:
-            yield f'The release needs {name} {wanted}, found {version.strip()}'
+            yield f'The release needs {name} {wanted}, found {version}'
+        elif targets:
+            yield from rust_target_problems(source, selector, override if selector else wanted, targets)
 
 
 def prior_limits():
@@ -154,7 +177,7 @@ def check():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--release-tools', action='store_true', help='Check the signed Mac build tool versions')
+    parser.add_argument('--release-tools', action='store_true', help='Check Mac release tool versions and Rust targets')
     options = parser.parse_args()
     try:
         if options.release_tools:
@@ -166,7 +189,7 @@ def main():
     for error in errors:
         print(error, file=sys.stderr)
     if not errors:
-        print('Release tools match the recorded versions' if options.release_tools
+        print('Release tools match the recorded versions and have the required Rust targets' if options.release_tools
               else 'Dependency inventory matches the locked graphs')
     return bool(errors)
 

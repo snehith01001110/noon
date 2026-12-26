@@ -57,6 +57,10 @@ stage:
 4. **Mac:** notarize (`notarize.sh`), publish (the signed appcast, the GitHub
    release, the download checked), the website and Homebrew.
 
+Before starting the workflow, preflight checks that the pinned Rust toolchain
+has the standard libraries for both Linux musl targets and for iOS device and
+simulator builds. It reports each missing target and its install command.
+
 At the release checkpoint, run `scripts/verify.sh ssh-typing` from the
 frozen tree on the Mac alongside the Linux tests. Its report records the
 app's SSH echo timings beside plain SSH.
