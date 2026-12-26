@@ -1832,6 +1832,7 @@ mod tests {
 
     #[test]
     fn hostile_manifest_sizes_and_patterns_stay_fast() {
+        use crate::codegraph::index_main::thread_time;
         // A 1 MiB manifest: 25k scripts and 40k `file:` dependencies.
         let mut body = String::from(r#"{"name": "big", "main": "i.js", "scripts": {"#);
         body.push_str(
@@ -1869,13 +1870,10 @@ mod tests {
                 br#"{"name": "deep"}"#.to_vec(),
             ));
         }
-        let started = std::time::Instant::now();
+        let started = thread_time();
         let declarations = declarations(&inventory(files), ROOMY);
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(20),
-            "{:?}",
-            started.elapsed()
-        );
+        let elapsed = thread_time() - started;
+        assert!(elapsed < std::time::Duration::from_secs(20), "{elapsed:?}");
         assert!(declarations.entities.iter().any(|e| e.name == "big"));
     }
 

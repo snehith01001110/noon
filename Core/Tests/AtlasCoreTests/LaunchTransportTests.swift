@@ -162,7 +162,8 @@ private func withSerialFixture(_ body: (RuntimeClient) async throws -> Void) asy
         client.onLateLaunchFailure { message in Task { await reported.set(message) } }
         do { _ = try await client.request("session.start", params: .object(["draft_id": .string("d"), "delay": .number(0.4), "fail": .bool(true)]), timeout: 0.1); Issue.record("The launch should time out") }
         catch { #expect(RuntimeClient.isAwaitingReply(error)) }
-        try await Task.sleep(for: .milliseconds(700))
+        let deadline = ContinuousClock.now + .seconds(20)
+        while await reported.message == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         #expect(await reported.message == "choose an installed executable")
     }
 }

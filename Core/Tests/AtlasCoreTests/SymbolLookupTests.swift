@@ -4,6 +4,12 @@ import Testing
 
 // KB4: the name the cursor is on, where the text itself defines it, and the replies.
 
+/// The processor time `body` takes here: what else a busy Mac runs beside it doesn't count.
+private func processorTime(_ body: () -> Void) -> Duration {
+    let started = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    body()
+    return .nanoseconds(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - started)
+}
 private func editor(_ text: String) -> EditorText { EditorText(text as NSString, lines: LineStartIndex(text)) }
 /// The text without its marks: "|" is the cursor, "«…»" what should be found.
 private func marked(_ text: String) -> (text: EditorText, cursor: Int, wanted: NSRange?) {
@@ -400,7 +406,6 @@ func namesBesideWhatIsUnfinished(_ language: FileLanguage, _ functions: [[Int]],
 
 /// Texts in texts: hundreds of comments or heredocs that never end.
 @Test func textsLeftOpenByTheHundred() throws {
-    let clock = ContinuousClock()
     for (language, line, count) in [(FileLanguage.typeScript, "/* a", 3_000), (.swift, "/* a", 3_000), (.java, "/* a", 3_000), (.php, "/* a", 3_000), (.ruby, "a = <<EOS", 3_000),
                                     (.shell, "cat <<EOS", 3_000), (.ruby, "%(", 30_000), (.typeScript, "a/**", 30_000), (.swift, "#", 60_000),
                                     (.python, "read([" + String(repeating: "a_long_name, ", count: 14) + "1", 300), (.python, "read(\n" + String(repeating: "abcdefghij", count: 15), 300)] {
@@ -408,7 +413,7 @@ func namesBesideWhatIsUnfinished(_ language: FileLanguage, _ functions: [[Int]],
         let text = "function go(name) {\n" + Array(repeating: line, count: count).joined(separator: separator) + "\nuse(name)\n"
         let editing = EditorText(text as NSString, lines: LineStartIndex(text))
         let name = try #require(editing.name(at: NSRange(location: (text as NSString).length - 4, length: 0), language: language))
-        let took = clock.measure { _ = editing.localDefinition(of: name, language: language, outline: FileSymbols(symbols: [], isSupported: false)) }
+        let took = processorTime { _ = editing.localDefinition(of: name, language: language, outline: FileSymbols(symbols: [], isSupported: false)) }
         #expect(took < .seconds(2), "\(language) \(line): \(took)")
     }
 }
@@ -416,7 +421,7 @@ func namesBesideWhatIsUnfinished(_ language: FileLanguage, _ functions: [[Int]],
 /// Thousands of functions on one line, as in a minified file.
 @Test func aLongLineOfFunctions() {
     let text = String(repeating: "(c)=>c,", count: 2_500) + "(d)=>c", editing = EditorText(text as NSString, lines: LineStartIndex(text))
-    let clock = ContinuousClock(), took = clock.measure { _ = editing.localDefinition(of: editing.name(at: NSRange(location: editing.length - 1, length: 0), language: .javaScript)!, language: .javaScript, outline: outline(.javaScript, [])) }
+    let took = processorTime { _ = editing.localDefinition(of: editing.name(at: NSRange(location: editing.length - 1, length: 0), language: .javaScript)!, language: .javaScript, outline: outline(.javaScript, [])) }
     #expect(took < .seconds(2))
 }
 
@@ -448,10 +453,10 @@ func namesBesideWhatIsUnfinished(_ language: FileLanguage, _ functions: [[Int]],
 @Test(arguments: [FileLanguage.c, .php, .java, .typeScript, .python, .ruby]) func aLongTextIsReadOnce(_ language: FileLanguage) {
     // Words without a definition, which every line could begin.
     let text = String(repeating: "alpha beta gamma\n\n   \ndelta epsilon $zeta ", count: 20_000) + "\nthing"
-    let editing = editor(text), clock = ContinuousClock()
+    let editing = editor(text)
     let name = editing.name(at: NSRange(location: editing.length, length: 0), language: language)!
     var found: NSRange? = nil
-    let took = clock.measure { found = editing.localDefinition(of: name, language: language, outline: FileSymbols(symbols: [], isSupported: false)) ?? editing.anyDefinition(of: name, language: language) }
+    let took = processorTime { found = editing.localDefinition(of: name, language: language, outline: FileSymbols(symbols: [], isSupported: false)) ?? editing.anyDefinition(of: name, language: language) }
     #expect(found == nil && took < .seconds(4), "\(language): \(took)")
 }
 

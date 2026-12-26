@@ -92,10 +92,10 @@ The video is the maintainer's to record: pairing, the task list, typing to an ag
 
 ## App Store listing draft
 
-[AS1][as1] settled the store name, iPhone-only release, France deferral, and version.
-[AS2][as2] deploys the two Noon-operated relays and verifies the facts needed for App Privacy.
-Verify the support URL from [AS4][as4] when submitting.
-The maintainer enters the final values when running [AS7][as7].
+[AS1] settled the store name, iPhone-only release, France deferral, and version.
+[AS2] deploys the two Noon-operated relays and verifies the facts needed for App Privacy.
+Verify the support URL from [AS4] when submitting.
+The maintainer enters the final values when running [AS7].
 
 | Field | Enter |
 | --- | --- |
@@ -190,10 +190,10 @@ captions with the corresponding screens from the release build for the final ass
 Build and version information come from the archive approved in AS7. See [Apple's
 version fields][apple-version] for the current limits and required fields.
 
-[as1]: https://github.com/snehith01001110/noon/issues/216
-[as2]: https://github.com/snehith01001110/noon/issues/217
-[as4]: https://github.com/snehith01001110/noon/issues/219
-[as7]: https://github.com/snehith01001110/noon/issues/222
+[AS1]: https://github.com/snehith01001110/noon/issues/216
+[AS2]: https://github.com/snehith01001110/noon/issues/217
+[AS4]: https://github.com/snehith01001110/noon/issues/219
+[AS7]: https://github.com/snehith01001110/noon/issues/222
 [apple-age]: https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/
 [apple-privacy]: https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy/
 [apple-sizes]: https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/

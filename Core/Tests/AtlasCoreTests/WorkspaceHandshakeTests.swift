@@ -36,7 +36,7 @@ for line in sys.stdin:
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
     let client = try RuntimeClient(executable: executable, dataDirectory: directory.appendingPathComponent("state"))
     let older = Task { try await client.handshake() }
-    let deadline=Date().addingTimeInterval(3)
+    let deadline=Date().addingTimeInterval(30)  // a busy Mac starts Python slowly
     while !FileManager.default.fileExists(atPath: directory.appendingPathComponent("held").path) {
         guard Date()<deadline else { throw RuntimeFailure("Held hello not received") }
         try await Task.sleep(for:.milliseconds(5))
@@ -86,7 +86,7 @@ for line in sys.stdin:
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
     let client = try RuntimeClient(executable: executable, dataDirectory: directory.appendingPathComponent("state"))
     let older = Task { try await client.handshake() }
-    let deadline=Date().addingTimeInterval(3)
+    let deadline=Date().addingTimeInterval(30)  // a busy Mac starts Python slowly
     while !FileManager.default.fileExists(atPath: directory.appendingPathComponent("held").path) {
         guard Date()<deadline else { throw RuntimeFailure("Held hello not received") }
         try await Task.sleep(for:.milliseconds(5))
