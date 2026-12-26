@@ -252,6 +252,8 @@ final class WorkspaceModel: ObservableObject {
         // A root not listed (yet: at launch the projects come later) is asked for again.
         guard key != followedFile, openExplorerSection(key.root) else { return }
         followedFile = key
+        // Its section stays with it, also once its task ends or another one is selected.
+        if explorerRevealed != key.root { explorerRevealed = key.root }
         showInExplorer(root: key.root, fileID: key.id, follows: true)
     }
     /// Opens a root's section, within the ones read. False when it can't be listed.

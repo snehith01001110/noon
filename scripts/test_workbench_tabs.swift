@@ -80,6 +80,13 @@ private struct DragHost: View {
     print("PASS a dragged tab lands where it is let go and comes to the front; the map stays first; clicks and short drags move nothing; the bar scrolls along")
 }
 
+private func ended(_ id: String) throws -> SessionRecord {
+    try JSONValue.object(["id": .string(id), "project_id": .string("p"), "title": .string("Task"), "provider": .string("Shell"),
+                          "program": .string("/bin/sh"), "args": .array([]), "workspace": .string("/fixture/\(id)"),
+                          "branch": .string("atlas/\(id)"), "state": .string("stopped"), "created_at": .number(1),
+                          "attention": .bool(false)]).decode(SessionRecord.self)
+}
+
 /// While the Explorer shows, each file that comes to the front is shown in it.
 @MainActor func explorerFollows() throws {
     let workspace = WorkspaceModel(), workbench = workspace.workbench
@@ -122,6 +129,11 @@ private struct DragHost: View {
     workspace.update(projectIDs: ["p"], sessions: [try session("s0")])
     try check(workspace.explorerReveal?.fileID == id("other/three.swift") && workspace.explorerReveal?.follows == false
               && workspace.state.selectedPath(project) == id("other/three.swift"), "Reveal in Explorer lost to the file in front")
+    // Its task ends while its file is in front: the section stays, and nothing is asked again.
+    workbench.activate(doc("lib/one.swift", project)); workbench.activate(doc("src/deep/two.swift", task))
+    serial = workspace.explorerReveal!.serial
+    workspace.update(projectIDs: ["p"], sessions: [try ended("s0")])
+    try check(workspace.explorerReadRoots.contains(task) && follows("src/deep/two.swift", task) && workspace.explorerReveal?.serial == serial, "a task ended with its file in front: \(workspace.explorerSections)")
     // A file outside every project has no section.
     serial = workspace.explorerReveal!.serial
     workbench.open(doc("etc/hosts", .computer("local")))

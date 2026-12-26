@@ -114,6 +114,8 @@ struct ExplorerView: View {
     static func revealOutcome(_ sections: [ExplorerSectionItem], filter: String, root: FilesRoot, fileID: String?) -> RevealOutcome {
         guard let section = sections.first(where: { $0.root == root }) else { return .missing }
         guard let fileID else { return .present(ExplorerSectionItem.headerID(root)) }
+        // At launch the task service can still be on its way.
+        if section.open, section.state == .unavailable { return .waiting }
         guard section.open, section.state == .tree else { return .missing }
         let rows = FileTreeView<EmptyView>.rows(section.files, expanded: section.expanded, filter: filter, statuses: section.statuses)
         if rows.contains(where: { $0.id == fileID }) { return .present(FileTreeView<EmptyView>.rowID(root, fileID)) }
